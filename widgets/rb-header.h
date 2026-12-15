@@ -64,6 +64,7 @@ GType		rb_header_get_type		(void);
 
 RBHeader *	rb_header_new			(RBShellPlayer *shell_player,
 						 RhythmDB *db);
+GtkWidget *	rb_header_detach_volume_button	(RBHeader *header);
 
 G_END_DECLS
 

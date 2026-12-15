@@ -396,6 +396,7 @@ expand_rows_cb (RBDisplayPageTree *display_page_tree)
 
 	rb_list_destroy_free (display_page_tree->priv->expand_rows, (GDestroyNotify) gtk_tree_row_reference_free);
 	display_page_tree->priv->expand_rows = NULL;
+	display_page_tree->priv->expand_select_row = NULL;
 	return FALSE;
 }
 
@@ -500,24 +501,41 @@ rb_display_page_tree_select (RBDisplayPageTree *display_page_tree,
 						   page,
 						   &iter));
 
-	/* if this is a path we're trying to expand to, wait until we've done that first */
+	/* if this is a path we're trying to expand to (or a child of one), wait until we've done that first */
 	path = gtk_tree_model_get_path (GTK_TREE_MODEL (display_page_tree->priv->page_model), &iter);
 	for (l = display_page_tree->priv->expand_rows; l != NULL; l = l->next) {
 		GtkTreePath *expand_path;
+		gboolean exact_match = FALSE;
+		gboolean is_ancestor = FALSE;
 
 		expand_path = gtk_tree_row_reference_get_path (l->data);
 		if (expand_path != NULL) {
-			defer = (gtk_tree_path_compare (expand_path, path) == 0);
+			exact_match = (gtk_tree_path_compare (expand_path, path) == 0);
+			is_ancestor = (!exact_match && gtk_tree_path_is_ancestor (expand_path, path));
 			gtk_tree_path_free (expand_path);
 		}
 
-		if (defer) {
+		if (exact_match) {
+			defer = TRUE;
 			display_page_tree->priv->expand_select_row = l->data;
+			break;
+		} else if (is_ancestor) {
+			GtkTreeRowReference *select_ref;
+
+			defer = TRUE;
+			select_ref = gtk_tree_row_reference_new (GTK_TREE_MODEL (display_page_tree->priv->page_model),
+								 path);
+			display_page_tree->priv->expand_rows =
+				g_list_append (display_page_tree->priv->expand_rows, select_ref);
+			display_page_tree->priv->expand_select_row = select_ref;
 			break;
 		}
 	}
 
 	if (defer == FALSE) {
+		if (gtk_tree_path_get_depth (path) > 1) {
+			gtk_tree_view_expand_to_path (GTK_TREE_VIEW (display_page_tree->priv->treeview), path);
+		}
 		gtk_tree_selection_select_iter (display_page_tree->priv->selection, &iter);
 	}
 
@@ -809,6 +827,8 @@ impl_constructed (GObject *object)
 
 
 	scrolled = gtk_scrolled_window_new (NULL, NULL);
+	gtk_scrolled_window_set_shadow_type (GTK_SCROLLED_WINDOW (scrolled), GTK_SHADOW_NONE);
+	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (display_page_tree)), "neon-sidebar");
 	context = gtk_widget_get_style_context (scrolled);
 	gtk_style_context_set_junction_sides (context, GTK_JUNCTION_BOTTOM);
 	g_object_set (scrolled,
@@ -831,6 +851,7 @@ impl_constructed (GObject *object)
 
 	display_page_tree->priv->treeview = gtk_tree_view_new_with_model (GTK_TREE_MODEL (display_page_tree->priv->page_model));
 	gtk_style_context_add_class (gtk_widget_get_style_context (display_page_tree->priv->treeview), GTK_STYLE_CLASS_SIDEBAR);
+	gtk_style_context_add_class (gtk_widget_get_style_context (display_page_tree->priv->treeview), "neon-sidebar-tree");
 
 	g_object_set (display_page_tree->priv->treeview,
 		      "headers-visible", FALSE,
@@ -881,8 +902,10 @@ impl_constructed (GObject *object)
 	g_object_set (renderer,
 		      "weight", PANGO_WEIGHT_BOLD,
 		      "weight-set", TRUE,
-		      "ypad", 6,
-		      "xpad", 0,
+		      "scale", 0.85,
+		      "scale-set", TRUE,
+		      "ypad", 7,
+		      "xpad", 4,
 		      NULL);
 
 	/* icon padding */
@@ -905,6 +928,7 @@ impl_constructed (GObject *object)
 
 	/* Set up the pixbuf column */
 	renderer = gtk_cell_renderer_pixbuf_new ();
+	g_object_set (renderer, "xpad", 4, "ypad", 5, NULL);
 	gtk_tree_view_column_pack_start (display_page_tree->priv->main_column, renderer, FALSE);
 	gtk_tree_view_column_set_cell_data_func (display_page_tree->priv->main_column,
 						 renderer,
@@ -917,7 +941,7 @@ impl_constructed (GObject *object)
 
 	/* Set up the name column */
 	renderer = gtk_cell_renderer_text_new ();
-	g_object_set (renderer, "ellipsize", PANGO_ELLIPSIZE_END, NULL);
+	g_object_set (renderer, "ellipsize", PANGO_ELLIPSIZE_END, "xpad", 4, "ypad", 5, NULL);
 	gtk_tree_view_column_pack_start (display_page_tree->priv->main_column, renderer, TRUE);
 	gtk_tree_view_column_set_cell_data_func (display_page_tree->priv->main_column,
 						 renderer,
@@ -962,7 +986,7 @@ impl_constructed (GObject *object)
 	gtk_grid_attach (GTK_GRID (display_page_tree), display_page_tree->priv->toolbar, 0, 1, 1, 1);
 
 	tool_item = gtk_tool_item_new ();
-	box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+	box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
 	gtk_container_add (GTK_CONTAINER (tool_item), box);
 	gtk_toolbar_insert (GTK_TOOLBAR (display_page_tree->priv->toolbar), tool_item, -1);
 

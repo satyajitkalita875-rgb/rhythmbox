@@ -204,6 +204,7 @@ static void
 rb_search_entry_init (RBSearchEntry *entry)
 {
 	entry->priv = RB_SEARCH_ENTRY_GET_PRIVATE (entry);
+	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (entry)), "neon-search-entry");
 	gtk_orientable_set_orientation (GTK_ORIENTABLE (entry), GTK_ORIENTATION_HORIZONTAL);
 }
 

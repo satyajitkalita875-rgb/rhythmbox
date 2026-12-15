@@ -80,6 +80,9 @@ static GtkSizeRequestMode rb_header_get_request_mode (GtkWidget *widget);
 static void rb_header_get_preferred_width (GtkWidget *widget,
 					   int *minimum_size,
 					   int *natural_size);
+static void rb_header_get_preferred_height (GtkWidget *widget,
+					    int *minimum_size,
+					    int *natural_size);
 static void rb_header_size_allocate (GtkWidget *widget, GtkAllocation *allocation);
 static void rb_header_update_elapsed (RBHeader *header);
 static void apply_slider_position (RBHeader *header);
@@ -142,7 +145,8 @@ struct RBHeaderPrivate
 	RBExtDBKey *art_key;
 	gboolean show_album_art;
 	gboolean show_slider;
-	
+	gboolean detached_volume;
+
 	gboolean syncing_volume;
 };
 
@@ -158,9 +162,9 @@ enum
 	PROP_SHOW_ALBUM_ART
 };
 
-#define TITLE_FORMAT  "<big><b>%s</b></big>"
-#define ALBUM_FORMAT  "<i>%s</i>"
-#define ARTIST_FORMAT "<i>%s</i>"
+#define TITLE_FORMAT  "<b>%s</b>"
+#define ALBUM_FORMAT  "%s"
+#define ARTIST_FORMAT "%s"
 #define STREAM_FORMAT "%s"
 
 /* unicode graphic characters, encoded in UTF-8 */
@@ -186,6 +190,7 @@ rb_header_class_init (RBHeaderClass *klass)
 
 	widget_class->get_request_mode = rb_header_get_request_mode;
 	widget_class->get_preferred_width = rb_header_get_preferred_width;
+	widget_class->get_preferred_height = rb_header_get_preferred_height;
 	widget_class->size_allocate = rb_header_size_allocate;
 	/* GtkGrid's get_preferred_height_for_width does all we need here */
 
@@ -295,13 +300,14 @@ rb_header_constructed (GObject *object)
 
 	RB_CHAIN_GOBJECT_METHOD (rb_header_parent_class, constructed, object);
 
-	gtk_grid_set_column_spacing (GTK_GRID (header), 6);
-	gtk_grid_set_column_homogeneous (GTK_GRID (header), TRUE);
-	gtk_container_set_border_width (GTK_CONTAINER (header), 3);
+	gtk_grid_set_column_spacing (GTK_GRID (header), 8);
+	gtk_grid_set_column_homogeneous (GTK_GRID (header), FALSE);
+	gtk_container_set_border_width (GTK_CONTAINER (header), 0);
 
 	/* set up position slider */
 	header->priv->adjustment = GTK_ADJUSTMENT (gtk_adjustment_new (0.0, 0.0, 10.0, 1.0, 10.0, 0.0));
 	header->priv->scale = gtk_scale_new (GTK_ORIENTATION_HORIZONTAL, header->priv->adjustment);
+	gtk_style_context_add_class (gtk_widget_get_style_context (header->priv->scale), "neon-seek-scale");
 	gtk_widget_set_no_show_all (header->priv->scale, TRUE);
 	gtk_range_set_fill_level (GTK_RANGE (header->priv->scale), 0.0);
 	gtk_range_set_show_fill_level (GTK_RANGE (header->priv->scale), FALSE);
@@ -332,20 +338,24 @@ rb_header_constructed (GObject *object)
 				 G_CALLBACK (slider_focus_out_callback),
 				 header, 0);
 	gtk_scale_set_draw_value (GTK_SCALE (header->priv->scale), FALSE);
-	gtk_widget_set_size_request (header->priv->scale, 150, -1);
+	gtk_widget_set_size_request (header->priv->scale, 90, -1);
 
 	/* set up song information labels */
 	header->priv->songbox = gtk_grid_new ();
+	gtk_grid_set_row_spacing (GTK_GRID (header->priv->songbox), 1);
 	gtk_widget_set_hexpand (header->priv->songbox, TRUE);
 	gtk_widget_set_valign (header->priv->songbox, GTK_ALIGN_CENTER);
 	gtk_orientable_set_orientation (GTK_ORIENTABLE (header->priv->songbox), GTK_ORIENTATION_VERTICAL);
 
 	header->priv->song = g_object_ref (gtk_label_new (" "));
 	gtk_widget_show (header->priv->song);
+	gtk_style_context_add_class (gtk_widget_get_style_context (header->priv->song), "neon-nowplaying-title");
 	gtk_label_set_use_markup (GTK_LABEL (header->priv->song), TRUE);
 	gtk_label_set_selectable (GTK_LABEL (header->priv->song), TRUE);
 	gtk_label_set_ellipsize (GTK_LABEL (header->priv->song), PANGO_ELLIPSIZE_END);
-	gtk_widget_set_halign (header->priv->song, GTK_ALIGN_START);
+	gtk_label_set_xalign (GTK_LABEL (header->priv->song), 0.0f);
+	gtk_widget_set_halign (header->priv->song, GTK_ALIGN_FILL);
+	gtk_widget_set_hexpand (header->priv->song, TRUE);
 	gtk_widget_set_valign (header->priv->song, GTK_ALIGN_CENTER);
 	g_signal_connect_object (header->priv->song,
 				 "button-press-event",
@@ -354,26 +364,30 @@ rb_header_constructed (GObject *object)
 
 	header->priv->details = g_object_ref (gtk_label_new (""));
 	gtk_widget_show (header->priv->details);
+	gtk_style_context_add_class (gtk_widget_get_style_context (header->priv->details), "neon-nowplaying-subtitle");
 	gtk_label_set_use_markup (GTK_LABEL (header->priv->details), TRUE);
 	gtk_label_set_selectable (GTK_LABEL (header->priv->details), TRUE);
 	gtk_label_set_ellipsize (GTK_LABEL (header->priv->details), PANGO_ELLIPSIZE_END);
+	gtk_label_set_xalign (GTK_LABEL (header->priv->details), 0.0f);
 	gtk_widget_set_hexpand (header->priv->details, TRUE);
-	gtk_widget_set_halign (header->priv->details, GTK_ALIGN_START);
+	gtk_widget_set_halign (header->priv->details, GTK_ALIGN_FILL);
 	gtk_widget_set_valign (header->priv->details, GTK_ALIGN_CENTER);
 	g_signal_connect_object (header->priv->details,
 				 "button-press-event",
 				 G_CALLBACK (label_button_press_cb),
 				 header, 0);
 
-	label = g_markup_printf_escaped (TITLE_FORMAT, _("Not Playing"));
+	label = g_markup_printf_escaped (TITLE_FORMAT, _("NEON Music"));
 	header->priv->not_playing = g_object_ref (gtk_label_new (label));
 	g_free (label);
 	gtk_widget_show (header->priv->not_playing);
+	gtk_style_context_add_class (gtk_widget_get_style_context (header->priv->not_playing), "neon-nowplaying-title");
 	gtk_label_set_use_markup (GTK_LABEL (header->priv->not_playing), TRUE);
-	gtk_label_set_selectable (GTK_LABEL (header->priv->not_playing), TRUE);
+	gtk_label_set_selectable (GTK_LABEL (header->priv->not_playing), FALSE);
 	gtk_label_set_ellipsize (GTK_LABEL (header->priv->not_playing), PANGO_ELLIPSIZE_END);
+	gtk_label_set_xalign (GTK_LABEL (header->priv->not_playing), 0.0f);
 	gtk_widget_set_hexpand (header->priv->not_playing, TRUE);
-	gtk_widget_set_halign (header->priv->not_playing, GTK_ALIGN_START);
+	gtk_widget_set_halign (header->priv->not_playing, GTK_ALIGN_FILL);
 	gtk_widget_set_valign (header->priv->not_playing, GTK_ALIGN_CENTER);
 	gtk_container_add (GTK_CONTAINER (header->priv->songbox), header->priv->not_playing);
 	g_signal_connect_object (header->priv->not_playing,
@@ -383,12 +397,15 @@ rb_header_constructed (GObject *object)
 
 	/* elapsed time / duration display */
 	header->priv->timelabel = gtk_label_new ("");
+	gtk_style_context_add_class (gtk_widget_get_style_context (header->priv->timelabel), "neon-nowplaying-time");
 	gtk_label_set_attributes (GTK_LABEL (header->priv->timelabel),
 				  rb_text_numeric_get_pango_attr_list ());
 	gtk_widget_set_halign (header->priv->timelabel, GTK_ALIGN_END);
 	gtk_widget_set_no_show_all (header->priv->timelabel, TRUE);
 
 	header->priv->timebutton = gtk_button_new ();
+	gtk_style_context_add_class (gtk_widget_get_style_context (header->priv->timebutton), "neon-nowplaying-time-btn");
+	gtk_button_set_focus_on_click (GTK_BUTTON (header->priv->timebutton), FALSE);
 	gtk_widget_set_valign (header->priv->timebutton, GTK_ALIGN_CENTER);
 	gtk_button_set_relief (GTK_BUTTON (header->priv->timebutton), GTK_RELIEF_NONE);
 	gtk_container_add (GTK_CONTAINER (header->priv->timebutton), header->priv->timelabel);
@@ -404,7 +421,7 @@ rb_header_constructed (GObject *object)
 				 G_CALLBACK (art_added_cb),
 				 header, 0);
 	header->priv->image = GTK_WIDGET (g_object_new (RB_TYPE_FADING_IMAGE,
-							"fallback", RB_STOCK_MISSING_ARTWORK,
+							"fallback", "audio-x-generic-symbolic",
 							NULL));
 	gtk_widget_set_no_show_all (header->priv->image, TRUE);
 	g_signal_connect (header->priv->image,
@@ -435,6 +452,15 @@ rb_header_constructed (GObject *object)
 	gtk_grid_attach (GTK_GRID (header), header->priv->timebutton, 3, 0, 1, 1);
 	gtk_grid_attach (GTK_GRID (header), header->priv->scale, 4, 0, 1, 1);
 	gtk_grid_attach (GTK_GRID (header), header->priv->volume_button, 5, 0, 1, 1);
+
+	/* sync initial volume so speaker icon reflects live level cleanly on startup */
+	{
+		float volume = 1.0f;
+		g_object_get (header->priv->shell_player, "volume", &volume, NULL);
+		header->priv->syncing_volume = TRUE;
+		gtk_scale_button_set_value (GTK_SCALE_BUTTON (header->priv->volume_button), volume);
+		header->priv->syncing_volume = FALSE;
+	}
 
 	/* currently, nothing sets this.  it should be set on track changes. */
 	header->priv->seekable = TRUE;
@@ -584,7 +610,7 @@ rb_header_playing_song_changed_cb (RBShellPlayer *player, RhythmDBEntry *entry, 
 static GtkSizeRequestMode
 rb_header_get_request_mode (GtkWidget *widget)
 {
-	return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH;
+	return GTK_SIZE_REQUEST_CONSTANT_SIZE;
 }
 
 static void
@@ -592,132 +618,138 @@ rb_header_get_preferred_width (GtkWidget *widget,
 			       int *minimum_width,
 			       int *natural_width)
 {
-	*minimum_width = 0;
-	*natural_width = 0;
+	*minimum_width = 210;
+	*natural_width = 430;
+}
+
+static void
+rb_header_get_preferred_height (GtkWidget *widget,
+				int *minimum_height,
+				int *natural_height)
+{
+	*minimum_height = 40;
+	*natural_height = 42;
 }
 
 static void
 rb_header_size_allocate (GtkWidget *widget, GtkAllocation *allocation)
 {
+	RBHeader *header = RB_HEADER (widget);
+	GtkAllocation alloc;
+	GtkAllocation child_alloc;
 	int spacing;
-	int scale_width;
-	int info_width;
-	int time_width;
 	int image_width;
 	int volume_width;
-	GtkAllocation child_alloc;
+	int time_width;
+	int scale_height;
+	int info_height;
+	int time_height;
 	gboolean rtl;
+	gboolean show_scale;
+	gboolean has_entry;
 
 	GTK_WIDGET_CLASS (rb_header_parent_class)->size_allocate (widget, allocation);
-
 	gtk_widget_set_allocation (widget, allocation);
-	spacing = gtk_grid_get_column_spacing (GTK_GRID (widget));
-	rtl = (gtk_widget_get_direction (widget) == GTK_TEXT_DIR_RTL);
 
-	/* take some leading space for the image, which we always make square */
-	if (RB_HEADER (widget)->priv->show_album_art) {
-		image_width = allocation->height;
+	alloc = *allocation;
+	spacing = 10;
+	rtl = (gtk_widget_get_direction (widget) == GTK_TEXT_DIR_RTL);
+	has_entry = (header->priv->entry != NULL);
+
+	/* Left/leading rounded album cover */
+	if (header->priv->show_album_art && alloc.height >= 24) {
+		image_width = CLAMP (alloc.height - 2, 26, 40);
 		if (rtl) {
-			child_alloc.x = allocation->x + allocation->width - image_width;
+			child_alloc.x = alloc.x + alloc.width - image_width;
 		} else {
-			child_alloc.x = allocation->x;
-			allocation->x += image_width + spacing;
+			child_alloc.x = alloc.x;
+			alloc.x += image_width + spacing;
 		}
-		allocation->width -= image_width + spacing;
-		child_alloc.y = allocation->y;
+		alloc.width = MAX (0, alloc.width - (image_width + spacing));
+		child_alloc.y = alloc.y + (alloc.height - image_width) / 2;
 		child_alloc.width = image_width;
-		child_alloc.height = allocation->height;
-		gtk_widget_size_allocate (RB_HEADER (widget)->priv->image, &child_alloc);
+		child_alloc.height = image_width;
+		gtk_widget_show (header->priv->image);
+		gtk_widget_size_allocate (header->priv->image, &child_alloc);
 	} else {
+		gtk_widget_hide (header->priv->image);
 		image_width = 0;
 	}
 
-	/* allocate space for the volume button at the end */
-	gtk_widget_get_preferred_width (RB_HEADER (widget)->priv->volume_button, &volume_width, NULL);
-	if (rtl) {
-		child_alloc.x = allocation->x;
-		allocation->x += volume_width + spacing;
-	} else {
-		child_alloc.x = (allocation->x + allocation->width) - volume_width;
-	}
-	child_alloc.y = allocation->y;
-	child_alloc.width = volume_width;
-	child_alloc.height = allocation->height;
-	allocation->width -= volume_width + spacing;
-	gtk_widget_size_allocate (RB_HEADER (widget)->priv->volume_button, &child_alloc);
-
-	/* figure out how much space to allocate to the scale.
-	 * it gets at least its minimum size, at most 1/3 of the
-	 * space we have.
-	 */
-	if (RB_HEADER (widget)->priv->show_slider) {
-		gtk_widget_get_preferred_width (RB_HEADER (widget)->priv->scale, &scale_width, NULL);
-		if (scale_width < allocation->width / 3)
-			scale_width = allocation->width / 3;
-
-		if (scale_width + image_width > allocation->width)
-			scale_width = allocation->width - image_width;
-
-		if (scale_width > 0) {
-			if (rtl) {
-				child_alloc.x = allocation->x;
-			} else {
-				child_alloc.x = allocation->x + (allocation->width - scale_width) + spacing;
-			}
-			child_alloc.y = allocation->y;
-			child_alloc.width = scale_width - spacing;
-			child_alloc.height = allocation->height;
-			gtk_widget_show (RB_HEADER (widget)->priv->scale);
-			gtk_widget_size_allocate (RB_HEADER (widget)->priv->scale, &child_alloc);
+	/* Optional trailing volume button when not detached into HeaderBar */
+	if (!header->priv->detached_volume) {
+		gtk_widget_get_preferred_width (header->priv->volume_button, &volume_width, NULL);
+		if (rtl) {
+			child_alloc.x = alloc.x;
+			alloc.x += volume_width + spacing;
 		} else {
-			gtk_widget_hide (RB_HEADER (widget)->priv->scale);
+			child_alloc.x = (alloc.x + alloc.width) - volume_width;
 		}
-	} else {
-		scale_width = 0;
+		child_alloc.y = alloc.y;
+		child_alloc.width = volume_width;
+		child_alloc.height = alloc.height;
+		alloc.width = MAX (0, alloc.width - (volume_width + spacing));
+		gtk_widget_size_allocate (header->priv->volume_button, &child_alloc);
 	}
 
-	/* time button gets its minimum size */
-	gtk_widget_get_preferred_width (RB_HEADER (widget)->priv->songbox, NULL, &info_width);
-	if (gtk_widget_get_visible (RB_HEADER (widget)->priv->timelabel)) {
-		gtk_widget_get_preferred_width (RB_HEADER (widget)->priv->timebutton, &time_width, NULL);
+	if (alloc.width <= 8) {
+		gtk_widget_hide (header->priv->songbox);
+		gtk_widget_hide (header->priv->scale);
+		gtk_widget_hide (header->priv->timebutton);
+		return;
+	}
+
+	/* Idle state: center the title cleanly and hide empty progress slider */
+	if (!has_entry) {
+		gtk_widget_set_margin_end (header->priv->song, 0);
+		gtk_widget_hide (header->priv->scale);
+		gtk_widget_hide (header->priv->timebutton);
+		gtk_widget_show (header->priv->songbox);
+		gtk_widget_size_allocate (header->priv->songbox, &alloc);
+		return;
+	}
+
+	show_scale = header->priv->show_slider && alloc.width >= 100;
+	scale_height = show_scale ? 11 : 0;
+	info_height = MAX (18, alloc.height - scale_height);
+
+	if (show_scale) {
+		child_alloc.x = alloc.x;
+		child_alloc.y = alloc.y + alloc.height - scale_height;
+		child_alloc.width = alloc.width;
+		child_alloc.height = scale_height;
+		gtk_widget_show (header->priv->scale);
+		gtk_widget_size_allocate (header->priv->scale, &child_alloc);
+	} else {
+		gtk_widget_hide (header->priv->scale);
+	}
+
+	if (gtk_widget_get_visible (header->priv->timelabel)) {
+		gtk_widget_get_preferred_width (header->priv->timebutton, &time_width, NULL);
+		if (time_width > alloc.width / 2)
+			time_width = 0;
 	} else {
 		time_width = 0;
 	}
 
-	info_width = allocation->width - (scale_width + time_width) - (2 * spacing);
-
-	if (rtl) {
-		child_alloc.x = allocation->x + allocation->width - info_width;
-	} else {
-		child_alloc.x = allocation->x;
-	}
-
-	if (info_width > 0) {
-		child_alloc.y = allocation->y;
-		child_alloc.width = info_width;
-		child_alloc.height = allocation->height;
-		gtk_widget_show (RB_HEADER (widget)->priv->songbox);
-		gtk_widget_size_allocate (RB_HEADER (widget)->priv->songbox, &child_alloc);
-	} else {
-		gtk_widget_hide (RB_HEADER (widget)->priv->songbox);
-		info_width = 0;
-	}
+	gtk_widget_set_margin_end (header->priv->song, time_width > 0 ? time_width + 8 : 0);
+	gtk_widget_show (header->priv->songbox);
+	child_alloc.x = alloc.x;
+	child_alloc.y = alloc.y;
+	child_alloc.width = alloc.width;
+	child_alloc.height = info_height;
+	gtk_widget_size_allocate (header->priv->songbox, &child_alloc);
 
 	if (time_width == 0) {
-		gtk_widget_hide (RB_HEADER (widget)->priv->timebutton);
-	} else if (info_width + scale_width + (2 * spacing) + time_width > allocation->width) {
-		gtk_widget_hide (RB_HEADER (widget)->priv->timebutton);
+		gtk_widget_hide (header->priv->timebutton);
 	} else {
-		if (rtl) {
-			child_alloc.x = allocation->x + scale_width + spacing;
-		} else {
-			child_alloc.x = allocation->x + info_width + spacing;
-		}
-		child_alloc.y = allocation->y;
+		time_height = MAX (15, info_height / 2);
+		child_alloc.x = rtl ? alloc.x : (alloc.x + alloc.width - time_width);
+		child_alloc.y = alloc.y;
 		child_alloc.width = time_width;
-		child_alloc.height = allocation->height;
-		gtk_widget_show (RB_HEADER (widget)->priv->timebutton);
-		gtk_widget_size_allocate (RB_HEADER (widget)->priv->timebutton, &child_alloc);
+		child_alloc.height = time_height;
+		gtk_widget_show (header->priv->timebutton);
+		gtk_widget_size_allocate (header->priv->timebutton, &child_alloc);
 	}
 }
 
@@ -829,6 +861,37 @@ rb_header_new (RBShellPlayer *shell_player, RhythmDB *db)
 	return header;
 }
 
+/**
+ * rb_header_detach_volume_button:
+ * @header: the #RBHeader
+ *
+ * Detaches the volume button from @header so the shell can pack it cleanly
+ * into the window headerbar while keeping volume sync bindings active.
+ *
+ * Return value: (transfer full): the volume button widget
+ */
+GtkWidget *
+rb_header_detach_volume_button (RBHeader *header)
+{
+	GtkWidget *parent;
+
+	g_return_val_if_fail (RB_IS_HEADER (header), NULL);
+	if (header->priv->volume_button == NULL)
+		return NULL;
+
+	if (!header->priv->detached_volume) {
+		parent = gtk_widget_get_parent (header->priv->volume_button);
+		g_object_ref (header->priv->volume_button);
+		if (parent != NULL)
+			gtk_container_remove (GTK_CONTAINER (parent), header->priv->volume_button);
+		header->priv->detached_volume = TRUE;
+		gtk_widget_queue_resize (GTK_WIDGET (header));
+	} else {
+		g_object_ref (header->priv->volume_button);
+	}
+	return header->priv->volume_button;
+}
+
 static void
 get_extra_metadata (RhythmDB *db, RhythmDBEntry *entry, const char *field, char **value)
 {
@@ -916,36 +979,16 @@ rb_header_sync (RBHeader *header)
 				gtk_label_set_markup (GTK_LABEL (header->priv->details), "");
 			}
 		} else {
-			const char *by;
-			const char *from;
-			PangoDirection dir;
-			PangoDirection native;
-
-			native = PANGO_DIRECTION_LTR;
-			if (gtk_widget_get_direction (GTK_WIDGET (header->priv->details)) != GTK_TEXT_DIR_LTR) {
-				native = PANGO_DIRECTION_RTL;
-			}
-
-			dir = rb_text_common_direction (artist, album, NULL);
-			if (!rb_text_direction_conflict (dir, native)) {
-				dir = native;
-				by = _("by");
-				from = _("from");
-			} else {
-				by = UNICODE_MIDDLE_DOT;
-				from = UNICODE_MIDDLE_DOT;
-			}
-
 			if (album != NULL && album[0] != '\0') {
-				t = rb_text_cat (dir,
-						 by, "%s",
+				t = rb_text_cat (gtk_widget_get_direction (GTK_WIDGET (header->priv->details)) == GTK_TEXT_DIR_LTR
+						 ? PANGO_DIRECTION_LTR : PANGO_DIRECTION_RTL,
 						 artist, ARTIST_FORMAT,
-						 from, "%s",
+						 UNICODE_MIDDLE_DOT, " %s ",
 						 album, ALBUM_FORMAT,
 						 NULL);
 			} else {
-				t = rb_text_cat (dir,
-						 by, "%s",
+				t = rb_text_cat (gtk_widget_get_direction (GTK_WIDGET (header->priv->details)) == GTK_TEXT_DIR_LTR
+						 ? PANGO_DIRECTION_LTR : PANGO_DIRECTION_RTL,
 						 artist, ARTIST_FORMAT,
 						 NULL);
 			}
@@ -1375,6 +1418,8 @@ do_window_drag (RBHeader *header)
 
 	widget = GTK_WIDGET (header);
 	while (widget != NULL) {
+		if (GTK_IS_HEADER_BAR (widget))
+			return TRUE;
 		if (GTK_IS_TOOLBAR (widget)) {
 			gtk_widget_style_get (widget, "window-dragging", &window_dragging, NULL);
 			return window_dragging;

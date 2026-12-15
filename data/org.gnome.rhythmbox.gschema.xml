@@ -51,7 +51,7 @@
       </description>
     </key>
     <key name="size" type="(ii)">
-      <default>(790,560)</default>
+      <default>(1080,700)</default>
       <summary>The size of the main window</summary>
       <description>The size of the main window, if not maximized. (0,0) indicates no specific size.</description>
     </key>
@@ -71,7 +71,7 @@
       <description>Height of the display page tree when the play queue is shown as a sidebar.</description>
     </key>
     <key name="paned-position" type="i">
-      <default>160</default>
+      <default>220</default>
       <summary>Position of main window pane</summary>
       <description>Position of main window pane.</description>
     </key>

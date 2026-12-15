@@ -554,6 +554,7 @@ rb_entry_view_dispose (GObject *object)
 	g_return_if_fail (RB_IS_ENTRY_VIEW (object));
 
 	view = RB_ENTRY_VIEW (object);
+	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (view)), "neon-entry-view");
 
 	g_return_if_fail (view->priv != NULL);
 
@@ -597,6 +598,7 @@ rb_entry_view_finalize (GObject *object)
 	g_return_if_fail (RB_IS_ENTRY_VIEW (object));
 
 	view = RB_ENTRY_VIEW (object);
+	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (view)), "neon-entry-view");
 
 	g_return_if_fail (view->priv != NULL);
 
@@ -1696,7 +1698,11 @@ rb_entry_view_append_column (RBEntryView *view,
 		g_signal_connect_object (renderer, "edited",
 					 G_CALLBACK (rb_entry_view_cell_edited_cb),
 					 view, 0);
-		g_object_set (renderer, "single-paragraph-mode", TRUE, NULL);
+		g_object_set (renderer,
+			      "single-paragraph-mode", TRUE,
+			      "ypad", 6,
+			      "xpad", 8,
+			      NULL);
 	} else {
 		g_free (cell_data);
 	}
@@ -1841,6 +1847,7 @@ rb_entry_view_constructed (GObject *object)
 	RB_CHAIN_GOBJECT_METHOD (rb_entry_view_parent_class, constructed, object);
 
 	view = RB_ENTRY_VIEW (object);
+	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (view)), "neon-entry-view");
 
 	view->priv->overlay = gtk_overlay_new ();
 	gtk_widget_set_vexpand (view->priv->overlay, TRUE);
@@ -1859,6 +1866,7 @@ rb_entry_view_constructed (GObject *object)
 	gtk_container_add (GTK_CONTAINER (view->priv->overlay), view->priv->scrolled_window);
 
 	view->priv->treeview = gtk_tree_view_new ();
+	gtk_style_context_add_class (gtk_widget_get_style_context (view->priv->treeview), "neon-track-tree");
 	gtk_tree_view_set_fixed_height_mode (GTK_TREE_VIEW (view->priv->treeview), TRUE);
 
 	gtk_tree_view_set_search_equal_func (GTK_TREE_VIEW (view->priv->treeview),

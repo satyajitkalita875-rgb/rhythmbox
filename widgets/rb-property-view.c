@@ -695,8 +695,10 @@ rb_property_view_constructed (GObject *object)
 	RB_CHAIN_GOBJECT_METHOD (rb_property_view_parent_class, constructed, object);
 
 	view = RB_PROPERTY_VIEW (object);
+	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (view)), "neon-property-view");
 
 	view->priv->treeview = GTK_WIDGET (gtk_tree_view_new_with_model (GTK_TREE_MODEL (view->priv->prop_model)));
+	gtk_style_context_add_class (gtk_widget_get_style_context (view->priv->treeview), "neon-property-tree");
 
 
 	g_signal_connect_object (G_OBJECT (view->priv->treeview),
@@ -743,7 +745,11 @@ rb_property_view_constructed (GObject *object)
 	gtk_tree_view_column_set_sizing (view->priv->column, GTK_TREE_VIEW_COLUMN_FIXED);
 	gtk_tree_view_append_column (GTK_TREE_VIEW (view->priv->treeview),
 				     view->priv->column);
-	g_object_set (renderer, "single-paragraph-mode", TRUE, NULL);
+	g_object_set (renderer,
+		      "single-paragraph-mode", TRUE,
+		      "ypad", 5,
+		      "xpad", 8,
+		      NULL);
 }
 
 static void

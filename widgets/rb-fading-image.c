@@ -39,6 +39,33 @@
 
 #define MAX_TOOLTIP_SIZE	256
 
+static void
+add_rounded_rect_path (cairo_t *cr, double x, double y, double w, double h, double r)
+{
+	double rad = MIN (r, MIN (w, h) * 0.5);
+
+	cairo_new_sub_path (cr);
+	cairo_arc (cr, x + w - rad, y + rad, rad, -G_PI_2, 0.0);
+	cairo_arc (cr, x + w - rad, y + h - rad, rad, 0.0, G_PI_2);
+	cairo_arc (cr, x + rad, y + h - rad, rad, G_PI_2, G_PI);
+	cairo_arc (cr, x + rad, y + rad, rad, G_PI, 3.0 * G_PI_2);
+	cairo_close_path (cr);
+}
+
+static gboolean
+widget_is_dark_theme (GtkWidget *widget)
+{
+	GdkRGBA fg;
+	GtkStyleContext *ctx;
+
+	if (widget == NULL)
+		return TRUE;
+
+	ctx = gtk_widget_get_style_context (widget);
+	gtk_style_context_get_color (ctx, GTK_STATE_FLAG_NORMAL, &fg);
+	return (fg.red + fg.green + fg.blue) > 1.5;
+}
+
 static void rb_fading_image_class_init (RBFadingImageClass *klass);
 static void rb_fading_image_init (RBFadingImage *image);
 
@@ -142,26 +169,58 @@ impl_realize (GtkWidget *widget)
 }
 
 static void
-draw_image (cairo_t *cr, int image_width, int image_height, int width, int height, cairo_extend_t extend, double alpha, gboolean border)
+draw_image (GtkWidget *widget, cairo_t *cr, GdkPixbuf *pixbuf, cairo_pattern_t **save, int image_width, int image_height, int width, int height, cairo_extend_t extend, double alpha, gboolean border, gboolean is_fallback)
 {
 	cairo_matrix_t matrix;
-	cairo_save (cr);
+	double ox = border ? BORDER_WIDTH : 0.0;
+	double oy = border ? BORDER_WIDTH : 0.0;
 
-	if (border) {
-		cairo_matrix_init_translate (&matrix,
-					     - (BORDER_WIDTH + (width/2 - image_width/2)),
-					     - (BORDER_WIDTH + (height/2 - image_height/2)));
-	} else {
-		cairo_matrix_init_translate (&matrix,
-					     - (width/2 - image_width/2),
-					     - (height/2 - image_height/2));
+	if (image_width <= 0 || image_height <= 0 || width <= 0 || height <= 0)
+		return;
+
+	if (is_fallback && pixbuf != NULL) {
+		double target = MIN (width, height) * 0.54;
+		double scale = target / (double) MAX (image_width, image_height);
+		double tx = ox + ((double) width - image_width * scale) * 0.5;
+		double ty = oy + ((double) height - image_height * scale) * 0.5;
+		cairo_surface_t *mask = gdk_cairo_surface_create_from_pixbuf (pixbuf, 1, NULL);
+		GdkRGBA fg;
+
+		gtk_style_context_get_color (gtk_widget_get_style_context (widget),
+					     GTK_STATE_FLAG_NORMAL, &fg);
+		cairo_save (cr);
+		cairo_rectangle (cr, ox, oy, width, height);
+		cairo_clip (cr);
+		cairo_translate (cr, tx, ty);
+		cairo_scale (cr, scale, scale);
+		cairo_set_source_rgba (cr, fg.red, fg.green, fg.blue, 0.72 * alpha);
+		cairo_mask_surface (cr, mask, 0.0, 0.0);
+		cairo_restore (cr);
+		cairo_surface_destroy (mask);
+		return;
 	}
+
+	if (!prepare_image (cr, save, pixbuf))
+		return;
+
+	cairo_save (cr);
+	{
+		/* Cover-fill cleanly inside the rounded box without uneven borders */
+		double scale = MAX ((double) width / (double) image_width,
+				    (double) height / (double) image_height);
+		double tx = ox + ((double) width - image_width * scale) * 0.5;
+		double ty = oy + ((double) height - image_height * scale) * 0.5;
+
+		cairo_matrix_init_scale (&matrix, 1.0 / scale, 1.0 / scale);
+		cairo_matrix_translate (&matrix, -tx, -ty);
+	}
+
 	cairo_pattern_set_matrix (cairo_get_source (cr), &matrix);
 	cairo_pattern_set_filter (cairo_get_source (cr), CAIRO_FILTER_BEST);
 	cairo_pattern_set_extend (cairo_get_source (cr), extend);
 	cairo_set_operator (cr, CAIRO_OPERATOR_OVER);
 
-	cairo_rectangle (cr, BORDER_WIDTH, BORDER_WIDTH, width, height);
+	cairo_rectangle (cr, ox, oy, width, height);
 	cairo_clip (cr);
 	cairo_paint_with_alpha (cr, alpha);
 
@@ -169,38 +228,55 @@ draw_image (cairo_t *cr, int image_width, int image_height, int width, int heigh
 }
 
 static void
+render_fallback_backdrop (GtkWidget *widget, cairo_t *cr, int width, int height, gboolean border, double alpha)
+{
+	gboolean dark = widget_is_dark_theme (widget);
+	double ox = border ? BORDER_WIDTH : 0.0;
+	double oy = border ? BORDER_WIDTH : 0.0;
+
+	cairo_save (cr);
+	if (dark)
+		cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, 0.08 * alpha);
+	else
+		cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.055 * alpha);
+	cairo_rectangle (cr, ox, oy, width, height);
+	cairo_set_operator (cr, CAIRO_OPERATOR_OVER);
+	cairo_fill (cr);
+	cairo_restore (cr);
+}
+
+static void
 render_current (RBFadingImage *image, cairo_t *cr, int width, int height, gboolean border)
 {
-	if (prepare_image (cr, &image->priv->current_pat, image->priv->current)) {
-		draw_image (cr,
+	if (image->priv->current_pat != NULL || image->priv->current != NULL) {
+		draw_image (GTK_WIDGET (image),
+			    cr,
+			    image->priv->current,
+			    &image->priv->current_pat,
 			    image->priv->current_width,
 			    image->priv->current_height,
 			    width,
 			    height,
 			    CAIRO_EXTEND_NONE,
 			    1.0 - image->priv->alpha,
-			    border);
-	} else if (prepare_image (cr, &image->priv->fallback_pat, image->priv->fallback)) {
-		draw_image (cr,
+			    border,
+			    FALSE);
+	} else if (image->priv->fallback != NULL) {
+		render_fallback_backdrop (GTK_WIDGET (image), cr, width, height, border, 1.0 - image->priv->alpha);
+		draw_image (GTK_WIDGET (image),
+			    cr,
+			    image->priv->fallback,
+			    &image->priv->fallback_pat,
 			    gdk_pixbuf_get_width (image->priv->fallback),
 			    gdk_pixbuf_get_height (image->priv->fallback),
 			    width,
 			    height,
-			    CAIRO_EXTEND_PAD,
+			    CAIRO_EXTEND_NONE,
 			    1.0 - image->priv->alpha,
-			    border);
+			    border,
+			    TRUE);
 	} else {
-		cairo_save (cr);
-		cairo_set_source_rgb (cr, 1.0, 1.0, 1.0);
-		cairo_rectangle (cr,
-				 border ? BORDER_WIDTH : 0,
-				 border ? BORDER_WIDTH : 0,
-				 width,
-				 height);
-		cairo_set_operator (cr, CAIRO_OPERATOR_OVER);
-		cairo_clip (cr);
-		cairo_paint (cr);
-		cairo_restore (cr);
+		render_fallback_backdrop (GTK_WIDGET (image), cr, width, height, border, 1.0 - image->priv->alpha);
 	}
 }
 
@@ -209,24 +285,33 @@ render_next (RBFadingImage *image, cairo_t *cr, int width, int height, gboolean 
 {
 	if (image->priv->alpha < 0.001) {
 		/* do nothing */
-	} else if (prepare_image (cr, &image->priv->next_pat, image->priv->next)) {
-		draw_image (cr,
+	} else if (image->priv->next_pat != NULL || image->priv->next != NULL) {
+		draw_image (GTK_WIDGET (image),
+			    cr,
+			    image->priv->next,
+			    &image->priv->next_pat,
 			    gdk_pixbuf_get_width (image->priv->next),
 			    gdk_pixbuf_get_height (image->priv->next),
 			    width,
 			    height,
 			    CAIRO_EXTEND_NONE,
 			    image->priv->alpha,
-			    border);
-	} else if (prepare_image (cr, &image->priv->fallback_pat, image->priv->fallback)) {
-		draw_image (cr,
+			    border,
+			    FALSE);
+	} else if (image->priv->fallback != NULL) {
+		render_fallback_backdrop (GTK_WIDGET (image), cr, width, height, border, image->priv->alpha);
+		draw_image (GTK_WIDGET (image),
+			    cr,
+			    image->priv->fallback,
+			    &image->priv->fallback_pat,
 			    gdk_pixbuf_get_width (image->priv->fallback),
 			    gdk_pixbuf_get_height (image->priv->fallback),
 			    width,
 			    height,
-			    CAIRO_EXTEND_PAD,
+			    CAIRO_EXTEND_NONE,
 			    image->priv->alpha,
-			    border);
+			    border,
+			    TRUE);
 	} else {
 		/* also do nothing */
 	}
@@ -236,44 +321,53 @@ static gboolean
 impl_draw (GtkWidget *widget, cairo_t *cr)
 {
 	RBFadingImage *image;
-	int border_width;
-	int border_height;
-	int width;
-	int height;
+	int alloc_w;
+	int alloc_h;
+	int inner_w;
+	int inner_h;
+	double radius;
+	gboolean dark;
 
-	width = gtk_widget_get_allocated_width (widget);
-	height = gtk_widget_get_allocated_height (widget);
-	border_width = width;
-	border_height = height;
+	alloc_w = gtk_widget_get_allocated_width (widget);
+	alloc_h = gtk_widget_get_allocated_height (widget);
+	inner_w = alloc_w - 2 * (int) BORDER_WIDTH;
+	inner_h = alloc_h - 2 * (int) BORDER_WIDTH;
+	if (inner_w < 2 || inner_h < 2)
+		return TRUE;
 
 	image = RB_FADING_IMAGE (widget);
-	if (image->priv->alpha > 0.01) {
-		if (image->priv->next) {
-			border_width = gdk_pixbuf_get_width (image->priv->next) + 2 * BORDER_WIDTH;
-			border_height = gdk_pixbuf_get_height (image->priv->next) + 2 * BORDER_WIDTH;
-		}
-	} else if (image->priv->current) {
-		border_width = gdk_pixbuf_get_width (image->priv->current) + 2 * BORDER_WIDTH;
-		border_height = gdk_pixbuf_get_height (image->priv->current) + 2 * BORDER_WIDTH;
-	}
+	radius = CLAMP (MIN (inner_w, inner_h) * 0.18, 6.0, 14.0);
+	dark = widget_is_dark_theme (widget);
 
 	cairo_save (cr);
-	cairo_set_line_width (cr, BORDER_WIDTH);
-	cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 1.0);
-	cairo_set_operator (cr, CAIRO_OPERATOR_OVER);
-	cairo_rectangle (cr,
-			 (width - border_width) / 2,
-			 (height - border_height) / 2,
-			 border_width,
-			 border_height);
-	cairo_stroke (cr);
+	cairo_set_antialias (cr, CAIRO_ANTIALIAS_BEST);
+	add_rounded_rect_path (cr,
+			       BORDER_WIDTH,
+			       BORDER_WIDTH,
+			       (double) inner_w,
+			       (double) inner_h,
+			       radius);
+	cairo_clip (cr);
+	render_current (image, cr, inner_w, inner_h, TRUE);
+	render_next (image, cr, inner_w, inner_h, TRUE);
 	cairo_restore (cr);
 
-	width -= 2 * BORDER_WIDTH;
-	height -= 2 * BORDER_WIDTH;
-
-	render_current (image, cr, width, height, TRUE);
-	render_next (image, cr, width, height, TRUE);
+	/* Crisp translucent hairline instead of harsh opaque black rectangle */
+	cairo_save (cr);
+	cairo_set_antialias (cr, CAIRO_ANTIALIAS_BEST);
+	cairo_set_line_width (cr, 1.0);
+	if (dark)
+		cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, 0.15);
+	else
+		cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.10);
+	add_rounded_rect_path (cr,
+			       0.5,
+			       0.5,
+			       (double) alloc_w - 1.0,
+			       (double) alloc_h - 1.0,
+			       radius + 0.5);
+	cairo_stroke (cr);
+	cairo_restore (cr);
 
 	return TRUE;
 }
@@ -681,9 +775,12 @@ composite_into_current (RBFadingImage *image)
 		return;
 	}
 
-	dest = cairo_image_surface_create (CAIRO_FORMAT_RGB24, width, height);
+	dest = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, width, height);
 
 	cr = cairo_create (dest);
+	cairo_set_operator (cr, CAIRO_OPERATOR_CLEAR);
+	cairo_paint (cr);
+	cairo_set_operator (cr, CAIRO_OPERATOR_OVER);
 	render_current (image, cr, width, height, FALSE);
 	render_next (image, cr, width, height, FALSE);
 	cairo_destroy (cr);

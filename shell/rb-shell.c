@@ -510,7 +510,8 @@ construct_widgets (RBShell *shell)
 
 	/* initialize UI */
 	win = GTK_WINDOW (gtk_application_window_new (GTK_APPLICATION (shell->priv->application)));
-	gtk_window_set_title (win, _("Rhythmbox"));
+	gtk_window_set_title (win, _("NEON Music"));
+	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (win)), "neon-music-window");
 
 	shell->priv->window = GTK_WIDGET (win);
 	shell->priv->iconified = FALSE;
@@ -716,50 +717,126 @@ construct_sources (RBShell *shell)
 	rb_profile_end ("constructing sources");
 }
 
+static GtkWidget *
+make_header_icon_button (const char *icon_name,
+			 const char *tooltip,
+			 const char *action_name,
+			 gboolean    is_toggle)
+{
+	GtkWidget *btn;
+	GtkWidget *img;
+
+	btn = is_toggle ? gtk_toggle_button_new () : gtk_button_new ();
+	img = gtk_image_new_from_icon_name (icon_name, GTK_ICON_SIZE_SMALL_TOOLBAR);
+	gtk_button_set_image (GTK_BUTTON (btn), img);
+	gtk_button_set_always_show_image (GTK_BUTTON (btn), TRUE);
+	gtk_button_set_focus_on_click (GTK_BUTTON (btn), FALSE);
+	gtk_widget_set_valign (btn, GTK_ALIGN_CENTER);
+	if (tooltip != NULL)
+		gtk_widget_set_tooltip_text (btn, tooltip);
+	if (action_name != NULL)
+		gtk_actionable_set_action_name (GTK_ACTIONABLE (btn), action_name);
+	return btn;
+}
+
 static void
 construct_load_ui (RBShell *shell)
 {
 	GApplication *app = g_application_get_default ();
-	GtkWidget *toolbar;
-	GtkBuilder *builder;
-	GtkToolItem *tool_item;
+	GtkWidget *headerbar;
+	GtkWidget *sidebar_btn;
+	GtkWidget *transport_box;
+	GtkWidget *prev_btn;
+	GtkWidget *play_btn;
+	GtkWidget *next_btn;
+	GtkWidget *playorder_box;
+	GtkWidget *shuffle_btn;
+	GtkWidget *repeat_btn;
+	GtkWidget *hud_box;
 	GtkWidget *menu_button;
+	GtkWidget *queue_btn;
+	GtkWidget *vol_btn;
 	GtkWidget *image;
 	GMenuModel *model;
 
 	rb_debug ("shell: loading ui");
 	rb_profile_start ("loading ui");
 
-	builder = rb_builder_load ("main-toolbar.ui", NULL);
-	toolbar = GTK_WIDGET (gtk_builder_get_object (builder, "main-toolbar"));
+	headerbar = gtk_header_bar_new ();
+	gtk_header_bar_set_show_close_button (GTK_HEADER_BAR (headerbar), TRUE);
+	gtk_style_context_add_class (gtk_widget_get_style_context (headerbar), "titlebar");
+	gtk_style_context_add_class (gtk_widget_get_style_context (headerbar), "neon-music-headerbar");
+	gtk_window_set_titlebar (GTK_WINDOW (shell->priv->window), headerbar);
 
-	shell->priv->play_button = GTK_WIDGET (gtk_builder_get_object (builder, "play-button"));
+	/* Left pack: sidebar toggle, transport cluster, shuffle/repeat */
+	sidebar_btn = make_header_icon_button ("sidebar-show-symbolic",
+					       _("Toggle Sidebar (F9)"),
+					       "win.display-page-tree-visible",
+					       TRUE);
+	gtk_header_bar_pack_start (GTK_HEADER_BAR (headerbar), sidebar_btn);
 
-	/* this seems a bit unnecessary */
-	gtk_actionable_set_action_target_value (GTK_ACTIONABLE (gtk_builder_get_object (builder, "shuffle-button")),
+	transport_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 2);
+	gtk_style_context_add_class (gtk_widget_get_style_context (transport_box), "neon-transport-cluster");
+	gtk_widget_set_valign (transport_box, GTK_ALIGN_CENTER);
+
+	prev_btn = make_header_icon_button ("media-skip-backward-symbolic",
+					    _("Previous Track"),
+					    "app.play-previous",
+					    FALSE);
+	play_btn = make_header_icon_button ("media-playback-start-symbolic",
+					    _("Start playback"),
+					    "app.play",
+					    FALSE);
+	gtk_style_context_add_class (gtk_widget_get_style_context (play_btn), "neon-play-btn");
+	next_btn = make_header_icon_button ("media-skip-forward-symbolic",
+					    _("Next Track"),
+					    "app.play-next",
+					    FALSE);
+	shell->priv->play_button = play_btn;
+
+	gtk_box_pack_start (GTK_BOX (transport_box), prev_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start (GTK_BOX (transport_box), play_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start (GTK_BOX (transport_box), next_btn, FALSE, FALSE, 0);
+	gtk_header_bar_pack_start (GTK_HEADER_BAR (headerbar), transport_box);
+
+	playorder_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 2);
+	gtk_style_context_add_class (gtk_widget_get_style_context (playorder_box), "neon-playorder-cluster");
+	gtk_widget_set_valign (playorder_box, GTK_ALIGN_CENTER);
+
+	shuffle_btn = make_header_icon_button ("media-playlist-shuffle-symbolic",
+					       _("Shuffle"),
+					       "app.play-shuffle",
+					       TRUE);
+	gtk_actionable_set_action_target_value (GTK_ACTIONABLE (shuffle_btn),
 						g_variant_new_boolean (TRUE));
-	gtk_actionable_set_action_target_value (GTK_ACTIONABLE (gtk_builder_get_object (builder, "repeat-button")),
+	gtk_style_context_add_class (gtk_widget_get_style_context (shuffle_btn), "neon-mode-btn");
+
+	repeat_btn = make_header_icon_button ("media-playlist-repeat-symbolic",
+					      _("Repeat"),
+					      "app.play-repeat",
+					      TRUE);
+	gtk_actionable_set_action_target_value (GTK_ACTIONABLE (repeat_btn),
 						g_variant_new_boolean (TRUE));
+	gtk_style_context_add_class (gtk_widget_get_style_context (repeat_btn), "neon-mode-btn");
 
-	gtk_style_context_add_class (gtk_widget_get_style_context (toolbar),
-				     GTK_STYLE_CLASS_PRIMARY_TOOLBAR);
-	gtk_box_pack_start (GTK_BOX (shell->priv->main_vbox), toolbar, FALSE, FALSE, 0);
-	gtk_box_reorder_child (GTK_BOX (shell->priv->main_vbox), toolbar, 1);
+	gtk_box_pack_start (GTK_BOX (playorder_box), shuffle_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start (GTK_BOX (playorder_box), repeat_btn, FALSE, FALSE, 0);
+	gtk_header_bar_pack_start (GTK_HEADER_BAR (headerbar), playorder_box);
 
-	g_object_unref (builder);
+	/* Center: frosted Now Playing HUD pill wrapping RBHeader */
+	hud_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+	gtk_style_context_add_class (gtk_widget_get_style_context (hud_box), "neon-nowplaying-hud");
+	gtk_widget_set_valign (hud_box, GTK_ALIGN_CENTER);
+	gtk_widget_set_hexpand (hud_box, TRUE);
+	gtk_container_add (GTK_CONTAINER (hud_box), GTK_WIDGET (shell->priv->header));
+	gtk_header_bar_set_custom_title (GTK_HEADER_BAR (headerbar), hud_box);
 
-	tool_item = gtk_tool_item_new ();
-	gtk_tool_item_set_expand (tool_item, TRUE);
-	gtk_container_add (GTK_CONTAINER (tool_item), GTK_WIDGET (shell->priv->header));
-	gtk_widget_show_all (GTK_WIDGET (tool_item));
-	gtk_toolbar_insert (GTK_TOOLBAR (toolbar), tool_item, -1);
-
-
-	/* menu tool button */
+	/* Right pack (right-to-left): app menu, play queue sidebar toggle, volume */
 	menu_button = gtk_menu_button_new ();
 	model = rb_application_get_shared_menu (RB_APPLICATION (app), "app-menu");
 	gtk_menu_button_set_menu_model (GTK_MENU_BUTTON (menu_button), model);
-	gtk_style_context_add_class (gtk_widget_get_style_context (menu_button), GTK_STYLE_CLASS_RAISED);
+	gtk_button_set_focus_on_click (GTK_BUTTON (menu_button), FALSE);
+	gtk_style_context_add_class (gtk_widget_get_style_context (menu_button), "neon-header-menu-btn");
 	gtk_widget_set_valign (menu_button, GTK_ALIGN_CENTER);
 
 	gtk_widget_add_accelerator (menu_button,
@@ -772,11 +849,23 @@ construct_load_ui (RBShell *shell)
 
 	image = gtk_image_new_from_icon_name ("open-menu-symbolic", GTK_ICON_SIZE_SMALL_TOOLBAR);
 	gtk_container_add (GTK_CONTAINER (menu_button), image);
+	shell->priv->menu_button = menu_button;
+	gtk_header_bar_pack_end (GTK_HEADER_BAR (headerbar), menu_button);
 
-	shell->priv->menu_button = GTK_WIDGET (gtk_tool_item_new ());
-	gtk_container_add (GTK_CONTAINER (shell->priv->menu_button), menu_button);
-	gtk_widget_show_all (shell->priv->menu_button);
-	gtk_toolbar_insert (GTK_TOOLBAR (toolbar), GTK_TOOL_ITEM (shell->priv->menu_button), -1);
+	queue_btn = make_header_icon_button ("view-list-symbolic",
+					     _("Play Queue Sidebar (Ctrl+K)"),
+					     "win.queue-as-sidebar",
+					     TRUE);
+	gtk_header_bar_pack_end (GTK_HEADER_BAR (headerbar), queue_btn);
+
+	vol_btn = rb_header_detach_volume_button (shell->priv->header);
+	if (vol_btn != NULL) {
+		gtk_button_set_focus_on_click (GTK_BUTTON (vol_btn), FALSE);
+		gtk_header_bar_pack_end (GTK_HEADER_BAR (headerbar), vol_btn);
+		g_object_unref (vol_btn);
+	}
+
+	gtk_widget_show_all (headerbar);
 
 	rb_application_add_accelerator (RB_APPLICATION (app), "<Primary>q", "app.quit", NULL);
 
@@ -2460,7 +2549,7 @@ rb_shell_set_window_title (RBShell *shell,
 		shell->priv->cached_title = NULL;
 
 		gtk_window_set_title (GTK_WINDOW (shell->priv->window),
-				      _("Rhythmbox"));
+				      _("NEON Music"));
 	}
 	else {
 		gboolean playing;

@@ -354,13 +354,15 @@ rb_button_bar_class_init (RBButtonBarClass *klass)
 GtkWidget *
 rb_button_bar_new (GMenuModel *model, GObject *target)
 {
-	return GTK_WIDGET (g_object_new (RB_TYPE_BUTTON_BAR,
-					 "model", model,
-					 "target", target,
-					 "column-homogeneous", FALSE,
-					 "hexpand", FALSE,
-					 "column-spacing", 3,
-					 NULL));
+	GtkWidget *bar = GTK_WIDGET (g_object_new (RB_TYPE_BUTTON_BAR,
+						   "model", model,
+						   "target", target,
+						   "column-homogeneous", FALSE,
+						   "hexpand", FALSE,
+						   "column-spacing", 6,
+						   NULL));
+	gtk_style_context_add_class (gtk_widget_get_style_context (bar), "neon-button-bar");
+	return bar;
 }
 
 /**

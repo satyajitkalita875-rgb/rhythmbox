@@ -229,6 +229,7 @@ static void
 rb_source_toolbar_init (RBSourceToolbar *toolbar)
 {
 	toolbar->priv = G_TYPE_INSTANCE_GET_PRIVATE (toolbar, RB_TYPE_SOURCE_TOOLBAR, RBSourceToolbarPrivate);
+	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (toolbar)), "neon-source-toolbar");
 
 	toolbar->priv->search_value = -1;
 }

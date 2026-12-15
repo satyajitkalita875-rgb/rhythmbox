@@ -33,7 +33,8 @@ shell_headers = files(
   'rb-play-order.h',
   'rb-task-list.h',
   'rb-track-transfer-batch.h',
-  'rb-track-transfer-queue.h'
+  'rb-track-transfer-queue.h',
+  'neon-theme.h'
 )
 
 install_headers(shell_headers, subdir: 'rhythmbox/shell')
@@ -64,6 +65,7 @@ shell_sources = files(
   'rb-task-list.c',
   'rb-track-transfer-batch.c',
   'rb-track-transfer-queue.c',
+  'neon-theme.c',
 ) + [
   resources,
   authors_tab,

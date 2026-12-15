@@ -32,6 +32,7 @@
 
 #include <shell/rb-application.h>
 #include <shell/rb-shell.h>
+#include <shell/neon-theme.h>
 #include <lib/rb-debug.h>
 #include <lib/rb-file-helpers.h>
 #include <lib/rb-builder-helpers.h>
@@ -91,7 +92,7 @@ show_version_cb (const gchar *option_name,
 		 gpointer     data,
 		 GError     **error)
 {
-	g_print ("%s %s\n", PACKAGE, VERSION);
+	g_print ("NEON Music (forked from GNOME %s %s)\n", PACKAGE, VERSION);
 
 	exit (0);
 }
@@ -189,18 +190,19 @@ about_action_cb (GSimpleAction *action, GVariant *parameters, gpointer user_data
 		;
 	*tem = _("Contributors:");
 
-	comment = g_string_new (_("Music management and playback software for GNOME."));
+	comment = g_string_new (_("NEON DE Music Player — forked from GNOME Rhythmbox and styled to match NEON DE."));
 
 	license_trans = g_strconcat (_(license[0]), "\n", _(license[1]), "\n",
 				     _(license[2]), "\n", NULL);
 
 	g_object_get (app->priv->shell, "window", &window, NULL);
 	gtk_show_about_dialog (GTK_WINDOW (window),
-			       "version", VERSION,
+			       "program-name", _("NEON Music"),
+			       "version", VERSION "-neon",
 			       "copyright", "Copyright \xc2\xa9 2005 - 2019 The Rhythmbox authors\nCopyright \xc2\xa9 2003 - 2005 Colin Walters\nCopyright \xc2\xa9 2002, 2003 Jorn Baayen",
 			       "license", license_trans,
-			       "website-label", _("Rhythmbox Website"),
-			       "website", "https://gnome.pages.gitlab.gnome.org/rhythmbox/",
+			       "website-label", _("NEON Music Fork on GitHub"),
+			       "website", "https://github.com/satyajitkalita875-rgb/rhythmbox",
 			       "comments", comment->str,
 			       "authors", (const char **) authors,
 			       "documenters", (const char **) documenters,
@@ -307,7 +309,9 @@ impl_startup (GApplication *app)
 	};
 
 	(* G_APPLICATION_CLASS (rb_application_parent_class)->startup) (app);
-	
+
+	neon_theme_init ();
+
 	rb_stock_icons_init ();
 
 	g_action_map_add_action_entries (G_ACTION_MAP (app),
@@ -403,6 +407,8 @@ impl_shutdown (GApplication *app)
 		g_object_unref (rb->priv->shell);
 		rb->priv->shell = NULL;
 	}
+
+	neon_theme_shutdown ();
 
 	(* G_APPLICATION_CLASS (rb_application_parent_class)->shutdown) (app);
 }
