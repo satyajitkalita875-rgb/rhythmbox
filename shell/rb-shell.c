@@ -929,6 +929,18 @@ open_nowplaying_lyrics_action_cb (GSimpleAction *action, GVariant *parameter, gp
 }
 
 static void
+open_nowplaying_queue_action_cb (GSimpleAction *action, GVariant *parameter, gpointer user_data)
+{
+	RBShell *shell = RB_SHELL (user_data);
+	if (!shell->priv->in_now_playing) {
+		rb_shell_open_now_playing (shell, FALSE);
+		neon_nowplaying_toggle_queue (shell->priv->now_playing);
+	} else {
+		neon_nowplaying_toggle_queue (shell->priv->now_playing);
+	}
+}
+
+static void
 on_nowplaying_close (gpointer user_data)
 {
 	RBShell *shell = RB_SHELL (user_data);
@@ -2079,6 +2091,10 @@ rb_shell_constructed (GObject *object)
 
 	action = G_ACTION (g_simple_action_new ("now-playing-lyrics", NULL));
 	g_signal_connect (action, "activate", G_CALLBACK (open_nowplaying_lyrics_action_cb), shell);
+	g_action_map_add_action (G_ACTION_MAP (shell->priv->window), action);
+
+	action = G_ACTION (g_simple_action_new ("now-playing-queue", NULL));
+	g_signal_connect (action, "activate", G_CALLBACK (open_nowplaying_queue_action_cb), shell);
 	g_action_map_add_action (G_ACTION_MAP (shell->priv->window), action);
 
 	gtk_application_set_accels_for_action (GTK_APPLICATION (app), "win.jump-to-playing", jump_accels);

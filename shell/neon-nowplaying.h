@@ -47,6 +47,11 @@ void            neon_nowplaying_set_active       (NeonNowPlaying *np,
 void            neon_nowplaying_toggle_lyrics    (NeonNowPlaying *np);
 
 /**
+ * neon_nowplaying_toggle_queue: (skip)
+ */
+void            neon_nowplaying_toggle_queue     (NeonNowPlaying *np);
+
+/**
  * neon_nowplaying_is_lyrics_visible: (skip)
  */
 gboolean        neon_nowplaying_is_lyrics_visible (NeonNowPlaying *np);
