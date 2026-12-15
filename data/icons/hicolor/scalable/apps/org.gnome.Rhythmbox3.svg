@@ -1,1 +1,121 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="128" version="1.0"><defs><linearGradient id="e"><stop offset="0" stop-color="#5e5c64"/><stop offset=".572" stop-color="#3d3846"/><stop offset="1" stop-color="#241f31"/></linearGradient><linearGradient id="d"><stop offset="0" stop-color="#77767b"/><stop offset=".05" stop-color="#c0bfbc"/><stop offset=".1" stop-color="#9a9996"/><stop offset=".9" stop-color="#9a9996"/><stop offset=".95" stop-color="#c0bfbc"/><stop offset="1" stop-color="#77767b"/></linearGradient><linearGradient id="a"><stop offset="0" stop-color="#d5d3cf"/><stop offset="1" stop-color="#f6f5f4"/></linearGradient><linearGradient id="b"><stop offset="0" stop-color="#d5d3cf"/><stop offset="1" stop-color="#949390"/></linearGradient><linearGradient id="c"><stop offset="0" stop-color="#9a9996"/><stop offset="1" stop-color="#77767b"/></linearGradient><linearGradient xlink:href="#d" id="g" gradientUnits="userSpaceOnUse" gradientTransform="matrix(.19643 0 0 .3421 -365.403 445.74)" x1="88.596" y1="-449.394" x2="536.596" y2="-449.394"/><linearGradient id="f"><stop offset="0" stop-color="#f6d32d"/><stop offset="1" stop-color="#f9f06b"/></linearGradient><radialGradient xlink:href="#e" id="i" gradientUnits="userSpaceOnUse" gradientTransform="matrix(.17784 .04765 -.04766 .17786 -40.002 207.808)" cx="265.282" cy="65.436" fx="265.282" fy="65.436" r="56"/><linearGradient xlink:href="#f" id="h" x1="99.846" y1="91.301" x2="431.139" y2="91.301" gradientUnits="userSpaceOnUse" gradientTransform="translate(190.74 -76.125) scale(.13281)"/></defs><g transform="translate(0 -172)"><g transform="translate(368)"><rect style="marker:none" width="88" height="104" x="-348" y="188" rx="8" ry="8" fill="url(#g)"/><rect ry="8" rx="8" y="180" x="-348" height="92" width="88" style="marker:none" fill="#deddda"/></g><rect ry="34" rx="34" y="192" x="30" height="68" width="68" style="marker:none" fill="#5e5c64"/><circle style="marker:none" cx="64" cy="226" r="28" fill="#241f31"/><circle cy="226" cx="64" style="marker:none" r="24" fill="#3d3846"/><circle transform="rotate(90)" cy="-64" cx="226" style="marker:none" r="22" fill="url(#h)"/><ellipse style="marker:none" cx="63.989" cy="226.095" rx="10.011" ry="10.012"/><ellipse style="marker:none" cx="3.291" cy="234.952" rx="8.011" ry="8.011" transform="rotate(-15)" fill="url(#i)"/></g></svg>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <filter id="filter-1" filterUnits="userSpaceOnUse" x="26" y="26" width="972" height="972" data-vc-blend="multiply" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="12"/><feOffset dx="0" dy="16" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.48"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <linearGradient id="linear-gradient-1" x1="140" y1="90" x2="884" y2="934" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#262838"/>
+      <stop offset="0.48" stop-color="#131520"/>
+      <stop offset="1" stop-color="#07080d"/>
+    </linearGradient>
+    <clipPath id="clip-path-1">
+      <path d="M361.664 80 L662.336 80 C753.92 80 798.848 80 843.776 96.416 C886.907 112.175 911.825 137.093 927.584 180.224 C944 225.152 944 270.08 944 361.664 L944 662.336 C944 753.92 944 798.848 927.584 843.776 C911.825 886.907 886.907 911.825 843.776 927.584 C798.848 944 753.92 944 662.336 944 L361.664 944 C270.08 944 225.152 944 180.224 927.584 C137.093 911.825 112.175 886.907 96.416 843.776 C80 798.848 80 753.92 80 662.336 L80 361.664 C80 270.08 80 225.152 96.416 180.224 C112.175 137.093 137.093 112.175 180.224 96.416 C225.152 80 270.08 80 361.664 80 Z"/>
+    </clipPath>
+    <radialGradient id="radial-gradient-1" cx="790" cy="240" r="460" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1ed760" stop-opacity="0.24"/>
+      <stop offset="0.55" stop-color="#0c7040" stop-opacity="0.09"/>
+      <stop offset="1" stop-color="#080d10" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="radial-gradient-2" cx="234" cy="784" r="460" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fa243c" stop-opacity="0.26"/>
+      <stop offset="0.55" stop-color="#8f123b" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#0d0810" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="linear-gradient-2" x1="512" y1="80" x2="512" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.11"/>
+      <stop offset="0.35" stop-color="#dde6ff" stop-opacity="0.035"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="linear-gradient-3" x1="512" y1="944" x2="512" y2="650" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.44"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="clip-path-2">
+      <path d="M361.664 80 L662.336 80 C753.92 80 798.848 80 843.776 96.416 C886.907 112.175 911.825 137.093 927.584 180.224 C944 225.152 944 270.08 944 361.664 L944 662.336 C944 753.92 944 798.848 927.584 843.776 C911.825 886.907 886.907 911.825 843.776 927.584 C798.848 944 753.92 944 662.336 944 L361.664 944 C270.08 944 225.152 944 180.224 927.584 C137.093 911.825 112.175 886.907 96.416 843.776 C80 798.848 80 753.92 80 662.336 L80 361.664 C80 270.08 80 225.152 96.416 180.224 C112.175 137.093 137.093 112.175 180.224 96.416 C225.152 80 270.08 80 361.664 80 Z"/>
+    </clipPath>
+    <linearGradient id="linear-gradient-4" x1="512" y1="80" x2="512" y2="944" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.3"/>
+      <stop offset="0.38" stop-color="#8cf7b6" stop-opacity="0.12"/>
+      <stop offset="0.72" stop-color="#ff6b8a" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.16"/>
+    </linearGradient>
+    <radialGradient id="radial-gradient-3" cx="550" cy="474" r="345" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1ed760" stop-opacity="0.32"/>
+      <stop offset="0.74" stop-color="#1ed760" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="radial-gradient-4" cx="474" cy="550" r="345" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fa243c" stop-opacity="0.34"/>
+      <stop offset="0.74" stop-color="#fa243c" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="filter-2" filterUnits="userSpaceOnUse" x="136.25" y="136.25" width="751.5" height="751.5" data-vc-blend="multiply" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="11"/><feOffset dx="0" dy="14" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.58"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <linearGradient id="linear-gradient-5" x1="230" y1="794" x2="794" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#450d23"/>
+      <stop offset="0.36" stop-color="#1b1128"/>
+      <stop offset="0.66" stop-color="#0e2220"/>
+      <stop offset="1" stop-color="#0d4228"/>
+    </linearGradient>
+    <linearGradient id="linear-gradient-6" x1="230" y1="794" x2="794" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff3b5c"/>
+      <stop offset="0.48" stop-color="#9b5cf6"/>
+      <stop offset="1" stop-color="#1ed760"/>
+    </linearGradient>
+    <clipPath id="clip-path-3">
+      <path d="M191 512 C191 334.717 334.717 191 512 191 C689.283 191 833 334.717 833 512 C833 689.283 689.283 833 512 833 C334.717 833 191 689.283 191 512 Z"/>
+    </clipPath>
+    <linearGradient id="linear-gradient-7" x1="512" y1="188" x2="512" y2="438" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="filter-3" filterUnits="userSpaceOnUse" x="251.947" y="196.633" width="493.32" height="625.674" data-vc-blend="multiply" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="12"/><feOffset dx="0" dy="18" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.74"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="filter-4" filterUnits="userSpaceOnUse" x="251.947" y="196.633" width="493.32" height="625.674" data-vc-blend="screen" color-interpolation-filters="sRGB"><feComponentTransfer in="SourceAlpha"><feFuncA type="linear" slope="255"/></feComponentTransfer><feMorphology operator="dilate" radius="0.25"/><feGaussianBlur stdDeviation="7" result="glow"/><feFlood flood-color="#ffffff" flood-opacity="0.24"/><feComposite in2="glow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <linearGradient id="linear-gradient-8" x1="360" y1="265" x2="650" y2="745" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.58" stop-color="#f3f6ff"/>
+      <stop offset="1" stop-color="#ffe0ea"/>
+    </linearGradient>
+  </defs>
+  <title>NEON Music — Obsidian Pulse (1024px)</title>
+  <g id="Layer_1" data-name="Layer 1">
+  </g>
+  <g id="Dark_Squircle_Shell" data-name="Dark Squircle Shell">
+    <g filter="url(#filter-1)">
+      <path id="Squircle_Base" data-name="Squircle Base" d="M361.664 80 L662.336 80 C753.92 80 798.848 80 843.776 96.416 C886.907 112.175 911.825 137.093 927.584 180.224 C944 225.152 944 270.08 944 361.664 L944 662.336 C944 753.92 944 798.848 927.584 843.776 C911.825 886.907 886.907 911.825 843.776 927.584 C798.848 944 753.92 944 662.336 944 L361.664 944 C270.08 944 225.152 944 180.224 927.584 C137.093 911.825 112.175 886.907 96.416 843.776 C80 798.848 80 753.92 80 662.336 L80 361.664 C80 270.08 80 225.152 96.416 180.224 C112.175 137.093 137.093 112.175 180.224 96.416 C225.152 80 270.08 80 361.664 80 Z" fill="url(#linear-gradient-1)"/>
+    </g>
+  </g>
+  <g id="Ambient_Dark_Gradient_Glow" data-name="Ambient Dark Gradient Glow">
+    <g id="Clipped_Atmosphere" data-name="Clipped Atmosphere" clip-path="url(#clip-path-1)">
+      <ellipse id="Emerald_Corner_Ambient_Bloom" data-name="Emerald Corner Ambient Bloom" cx="790" cy="240" rx="460" ry="440" fill="url(#radial-gradient-1)"/>
+      <ellipse id="Crimson_Corner_Ambient_Bloom" data-name="Crimson Corner Ambient Bloom" cx="234" cy="784" rx="460" ry="440" fill="url(#radial-gradient-2)"/>
+      <rect id="Overhead_Glass_Wash" data-name="Overhead Glass Wash" x="80" y="80" width="864" height="320" fill="url(#linear-gradient-2)"/>
+      <rect id="Bottom_Depth_Vignette" data-name="Bottom Depth Vignette" x="80" y="640" width="864" height="304" fill="url(#linear-gradient-3)"/>
+    </g>
+  </g>
+  <g id="Machined_Glass_Rim" data-name="Machined Glass Rim">
+    <g id="Flush_Specular_Bevel_Rim" data-name="Flush Specular Bevel Rim">
+      <path d="M361.664 80 L662.336 80 C753.92 80 798.848 80 843.776 96.416 C886.907 112.175 911.825 137.093 927.584 180.224 C944 225.152 944 270.08 944 361.664 L944 662.336 C944 753.92 944 798.848 927.584 843.776 C911.825 886.907 886.907 911.825 843.776 927.584 C798.848 944 753.92 944 662.336 944 L361.664 944 C270.08 944 225.152 944 180.224 927.584 C137.093 911.825 112.175 886.907 96.416 843.776 C80 798.848 80 753.92 80 662.336 L80 361.664 C80 270.08 80 225.152 96.416 180.224 C112.175 137.093 137.093 112.175 180.224 96.416 C225.152 80 270.08 80 361.664 80 Z" fill="none" stroke="url(#linear-gradient-4)" stroke-width="7" stroke-miterlimit="10" clip-path="url(#clip-path-2)"/>
+    </g>
+  </g>
+  <g id="Backlit_Dark-Gradient_Disc" data-name="Backlit Dark-Gradient Disc">
+    <circle id="Disc_Emerald_Backlight" data-name="Disc Emerald Backlight" cx="550" cy="474" r="345" fill="url(#radial-gradient-3)"/>
+    <circle id="Disc_Crimson_Backlight" data-name="Disc Crimson Backlight" cx="474" cy="550" r="345" fill="url(#radial-gradient-4)"/>
+    <g filter="url(#filter-2)">
+      <circle id="Dark-Gradient_Acoustic_Disc" data-name="Dark-Gradient Acoustic Disc" cx="512" cy="512" r="324" fill="url(#linear-gradient-5)" stroke="url(#linear-gradient-6)" stroke-width="5.5" stroke-miterlimit="10"/>
+    </g>
+  </g>
+  <g id="Disc_Glass_Details" data-name="Disc Glass Details">
+    <g id="Clipped_Disc_Details" data-name="Clipped Disc Details" clip-path="url(#clip-path-3)">
+      <circle id="Vinyl_Micro-Groove_284" data-name="Vinyl Micro-Groove 284" cx="512" cy="512" r="284" fill="none" stroke="#ffffff" stroke-opacity="0.055" stroke-width="1.2" stroke-miterlimit="10"/>
+      <circle id="Vinyl_Micro-Groove_246" data-name="Vinyl Micro-Groove 246" cx="512" cy="512" r="246" fill="none" stroke="#ffffff" stroke-opacity="0.055" stroke-width="1.2" stroke-miterlimit="10"/>
+      <circle id="Vinyl_Micro-Groove_206" data-name="Vinyl Micro-Groove 206" cx="512" cy="512" r="206" fill="none" stroke="#ffffff" stroke-opacity="0.055" stroke-width="1.2" stroke-miterlimit="10"/>
+      <rect id="Disc_Overhead_Glass_Reflection" data-name="Disc Overhead Glass Reflection" x="188" y="188" width="648" height="260" fill="url(#linear-gradient-7)"/>
+    </g>
+  </g>
+  <g id="Floating_Music_Note" data-name="Floating Music Note">
+    <g filter="url(#filter-3)">
+      <g filter="url(#filter-4)">
+        <path id="NEON_Music_Double_Note" data-name="NEON Music Double Note" d="M644.451 274.633 C660.15 271.544 668 278 668 294 L668 627.364 C668.702 652.686 647.629 678.945 615.513 690.004 C577.915 702.95 539.419 690.162 529.53 661.441 C519.64 632.72 542.103 598.943 579.701 585.996 C594.235 580.992 608.902 579.833 622 581.953 L622 370.049 C622 360.049 617.094 356.014 607.282 357.945 L484.718 382.055 C474.906 383.986 470 389.951 470 399.951 L470 677.364 C470.702 702.686 449.629 728.945 417.513 740.004 C379.915 752.95 341.419 740.162 331.53 711.441 C321.64 682.72 344.103 648.943 381.701 635.996 C396.235 630.992 410.902 629.833 424 631.953 L424 342 C424 326 431.85 316.456 447.549 313.367 Z" fill="url(#linear-gradient-8)"/>
+      </g>
+    </g>
+  </g>
+</svg>

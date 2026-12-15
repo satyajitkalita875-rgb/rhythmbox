@@ -1,4 +1,5 @@
 icons = [
+  'hicolor/scalable/apps/neon-music.svg',
   'hicolor/scalable/apps/org.gnome.Rhythmbox3.svg',
   'hicolor/scalable/apps/org.gnome.Rhythmbox3-symbolic.svg'
 ]

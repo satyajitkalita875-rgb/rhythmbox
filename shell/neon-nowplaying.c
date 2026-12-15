@@ -57,12 +57,13 @@ typedef struct {
 } LyricLineLayout;
 
 typedef struct {
-	NeonNowPlaying *np;
-	RhythmDBEntry  *entry;
-	RBSource       *source;
-	GtkWidget      *art_area;
-	GdkPixbuf      *thumb;
-	gboolean        alive;
+	NeonNowPlaying  *np;
+	RhythmDBEntry   *entry;
+	RBSource        *source;
+	GtkWidget       *art_area;
+	cairo_surface_t *cached_surf;
+	gboolean         art_requested;
+	gboolean         alive;
 } QueueRowCtx;
 
 struct _NeonNowPlaying {
@@ -90,6 +91,7 @@ struct _NeonNowPlaying {
 	GtkWidget *mini_art_area;
 	GtkWidget *mini_title_lbl;
 	GtkWidget *mini_artist_lbl;
+	GtkWidget *lyrics_tools_revealer;
 	GtkWidget *mini_lib_btn;
 
 	/* Middle 3-mode stage */
@@ -113,6 +115,11 @@ struct _NeonNowPlaying {
 	GtkWidget *queue_now_artist;
 	GtkWidget *queue_list_box;
 	GPtrArray *queue_row_ctxs;    /* tracks alive QueueRowCtx* for safe async art cancellation */
+	cairo_surface_t *shared_queue_fallback;
+	gboolean queue_dirty;
+	guint queue_prewarm_id;
+	guint queue_art_idle_id;
+	guint queue_art_next_idx;
 
 	/* Persistent Bottom Playback Deck */
 	GtkWidget *preview_btn;
@@ -123,11 +130,13 @@ struct _NeonNowPlaying {
 	GtkWidget *remaining_label;
 	GtkWidget *prev_btn;
 	GtkWidget *play_btn;
+	GtkWidget *play_icon_area;
 	GtkWidget *next_btn;
 	GtkWidget *vol_scale;
 
 	/* Bottom Mode Dock: Lyrics icon | Shuffle/Repeat pill | Queue icon */
 	GtkWidget *dock_lyrics_btn;
+	GtkWidget *dock_lyrics_icon;
 	GtkWidget *dock_shuffle_btn;
 	GtkWidget *dock_repeat_btn;
 	GtkWidget *dock_queue_btn;
@@ -143,6 +152,11 @@ struct _NeonNowPlaying {
 	gboolean syncing_dock;
 	gint64 position_ms;
 	gint64 duration_ms;
+
+	/* Play/Pause subtle click & morph animation state */
+	double play_morph_t;          /* 0.0 = Play triangle, 1.0 = Pause bars */
+	double play_pulse_t;          /* 0.0 -> 1.0 click spring impulse (1.0 = settled) */
+	gboolean play_pressed;
 
 	/* Cached surfaces */
 	GdkPixbuf *art_pixbuf;
@@ -183,7 +197,237 @@ struct _NeonNowPlaying {
 
 static void ensure_vsync_tick (NeonNowPlaying *np);
 static void rebuild_queue_view (NeonNowPlaying *np);
+static void schedule_queue_prewarm (NeonNowPlaying *np);
 static void set_np_mode (NeonNowPlaying *np, NeonNPMode mode);
+static void draw_rounded_rect_path (cairo_t *cr, double x, double y, double w, double h, double r);
+
+/* ---------- Apple Music Vector Icons (Speech-Bubble Lyrics + Animated Play/Pause) ---------- */
+
+static void
+build_speech_bubble_path (cairo_t *cr, double x, double y, double w, double h, double r)
+{
+	double rad = CLAMP (r, 0.0, MIN (w, h) * 0.45);
+	double tail_right = x + w * 0.47;
+	double tail_tip_x = x + w * 0.19;
+	double tail_tip_y = y + h + 3.4;
+	double tail_left = x + w * 0.21;
+
+	cairo_new_sub_path (cr);
+	cairo_arc (cr, x + w - rad, y + rad, rad, -M_PI * 0.5, 0.0);
+	cairo_arc (cr, x + w - rad, y + h - rad, rad, 0.0, M_PI * 0.5);
+	cairo_line_to (cr, tail_right, y + h);
+	cairo_line_to (cr, tail_tip_x, tail_tip_y);
+	cairo_line_to (cr, tail_left, y + h);
+	cairo_arc (cr, x + rad, y + h - rad, rad, M_PI * 0.5, M_PI);
+	cairo_arc (cr, x + rad, y + rad, rad, M_PI, M_PI * 1.5);
+	cairo_close_path (cr);
+}
+
+static void
+draw_quote_mark (cairo_t *cr, double cx, double cy)
+{
+	/* Crisp Apple Music right-style quotation glyph (rounded head + short curved tail) */
+	draw_rounded_rect_path (cr, cx - 1.35, cy - 2.25, 2.7, 2.65, 0.85);
+	cairo_fill (cr);
+
+	cairo_set_line_width (cr, 1.25);
+	cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
+	cairo_move_to (cr, cx + 0.85, cy + 0.05);
+	cairo_curve_to (cr, cx + 0.90, cy + 1.55, cx + 0.15, cy + 2.35, cx - 0.85, cy + 2.55);
+	cairo_stroke (cr);
+}
+
+static gboolean
+on_dock_lyrics_icon_draw (GtkWidget *widget, cairo_t *cr, gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	int w = gtk_widget_get_allocated_width (widget);
+	int h = gtk_widget_get_allocated_height (widget);
+	gboolean active;
+	gboolean hover;
+	double bw = 18.0;
+	double bh = 14.2;
+	double bx = ((double) w - bw) * 0.5;
+	double by = ((double) h - (bh + 3.2)) * 0.5;
+	double qy = by + bh * 0.49;
+
+	if (w <= 4 || h <= 4)
+		return FALSE;
+
+	active = (np->mode == NP_MODE_LYRICS);
+	hover = (np->dock_lyrics_btn != NULL &&
+		 (gtk_widget_get_state_flags (np->dock_lyrics_btn) & GTK_STATE_FLAG_PRELIGHT) != 0);
+
+	cairo_set_antialias (cr, CAIRO_ANTIALIAS_BEST);
+
+	if (active) {
+		build_speech_bubble_path (cr, bx, by, bw, bh, 3.6);
+		cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, 0.96);
+		cairo_fill (cr);
+
+		cairo_set_source_rgba (cr, 0.10, 0.10, 0.12, 0.92);
+		draw_quote_mark (cr, bx + bw * 0.355, qy);
+		draw_quote_mark (cr, bx + bw * 0.645, qy);
+	} else {
+		double alpha = hover ? 0.96 : 0.68;
+		build_speech_bubble_path (cr, bx + 0.5, by + 0.5, bw - 1.0, bh - 1.0, 3.4);
+		cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, alpha);
+		cairo_set_line_width (cr, 1.55);
+		cairo_set_line_join (cr, CAIRO_LINE_JOIN_ROUND);
+		cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
+		cairo_stroke (cr);
+
+		cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, alpha);
+		draw_quote_mark (cr, bx + bw * 0.355, qy);
+		draw_quote_mark (cr, bx + bw * 0.645, qy);
+	}
+	return FALSE;
+}
+
+static void
+draw_rounded_play_triangle (cairo_t *cr, double cx, double cy, double sz)
+{
+	double r = sz * 0.46;
+	double ox = sz * 0.065; /* optical horizontal centering for play triangle */
+	double x1 = cx + ox - r * 0.78;
+	double y1 = cy - r * 0.90;
+	double x2 = cx + ox + r * 0.92;
+	double y2 = cy;
+	double x3 = cx + ox - r * 0.78;
+	double y3 = cy + r * 0.90;
+
+	cairo_new_sub_path (cr);
+	cairo_move_to (cr, x1, y1);
+	cairo_line_to (cr, x2, y2);
+	cairo_line_to (cr, x3, y3);
+	cairo_close_path (cr);
+	cairo_fill_preserve (cr);
+	cairo_set_line_width (cr, sz * 0.085);
+	cairo_set_line_join (cr, CAIRO_LINE_JOIN_ROUND);
+	cairo_stroke (cr);
+}
+
+static void
+draw_rounded_pause_bars (cairo_t *cr, double cx, double cy, double sz)
+{
+	double bar_w = sz * 0.255;
+	double bar_h = sz * 0.78;
+	double gap = sz * 0.22;
+	double rad = bar_w * 0.36;
+	double lx = cx - gap * 0.5 - bar_w;
+	double rx = cx + gap * 0.5;
+	double ty = cy - bar_h * 0.5;
+
+	draw_rounded_rect_path (cr, lx, ty, bar_w, bar_h, rad);
+	cairo_fill (cr);
+	draw_rounded_rect_path (cr, rx, ty, bar_w, bar_h, rad);
+	cairo_fill (cr);
+}
+
+static gboolean
+on_play_icon_draw (GtkWidget *widget, cairo_t *cr, gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	int w = gtk_widget_get_allocated_width (widget);
+	int h = gtk_widget_get_allocated_height (widget);
+	double cx = (double) w * 0.5;
+	double cy = (double) h * 0.5;
+	double glyph_sz = 30.0;
+	double t = CLAMP (np->play_pulse_t, 0.0, 1.0);
+	double morph = CLAMP (np->play_morph_t, 0.0, 1.0);
+	double scale = 1.0;
+	double halo_alpha = 0.0;
+
+	if (w <= 4 || h <= 4)
+		return FALSE;
+
+	cairo_set_antialias (cr, CAIRO_ANTIALIAS_BEST);
+
+	/* Subtle tactile click spring (press -> soft rebound -> crisp rest) */
+	if (t < 0.999) {
+		double dip = -0.11 * sin (t * M_PI);
+		double rebound = 0.035 * sin (t * 2.0 * M_PI) * (1.0 - t);
+		scale = 1.0 + dip + rebound;
+		halo_alpha = 0.16 * (1.0 - t) * (1.0 - t);
+	}
+	if (np->play_pressed)
+		scale *= 0.91;
+
+	/* Subtle soft pulse ring on click */
+	if (halo_alpha > 0.004) {
+		double rad = (MIN ((double) w, (double) h) * 0.34) + t * 8.0;
+		cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, halo_alpha);
+		cairo_arc (cr, cx, cy, rad, 0.0, 2.0 * M_PI);
+		cairo_fill (cr);
+	}
+
+	/* Play triangle (fades/scales out gently as morph -> 1.0) */
+	if (morph < 0.995) {
+		double a = 1.0 - morph;
+		double s = scale * (0.80 + 0.20 * a);
+		double rot = -0.18 * morph;
+		cairo_save (cr);
+		cairo_translate (cr, cx, cy);
+		cairo_rotate (cr, rot);
+		cairo_scale (cr, s, s);
+		cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, a);
+		draw_rounded_play_triangle (cr, 0.0, 0.0, glyph_sz);
+		cairo_restore (cr);
+	}
+
+	/* Pause bars (fade/scale in smoothly as morph -> 1.0) */
+	if (morph > 0.005) {
+		double a = morph;
+		double s = scale * (0.80 + 0.20 * a);
+		double rot = 0.18 * (1.0 - morph);
+		cairo_save (cr);
+		cairo_translate (cr, cx, cy);
+		cairo_rotate (cr, rot);
+		cairo_scale (cr, s, s);
+		cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, a);
+		draw_rounded_pause_bars (cr, 0.0, 0.0, glyph_sz);
+		cairo_restore (cr);
+	}
+
+	return FALSE;
+}
+
+static gboolean
+on_play_btn_press (GtkWidget *widget, GdkEventButton *event, gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	if (event->button == 1) {
+		np->play_pressed = TRUE;
+		if (np->play_icon_area != NULL)
+			gtk_widget_queue_draw (np->play_icon_area);
+	}
+	return FALSE;
+}
+
+static gboolean
+on_play_btn_release (GtkWidget *widget, GdkEventButton *event, gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	if (np->play_pressed) {
+		np->play_pressed = FALSE;
+		np->play_pulse_t = 0.0;
+		ensure_vsync_tick (np);
+		if (np->play_icon_area != NULL)
+			gtk_widget_queue_draw (np->play_icon_area);
+	}
+	return FALSE;
+}
+
+static void
+on_play_btn_clicked (GtkButton *btn, gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	np->play_pressed = FALSE;
+	np->play_pulse_t = 0.0;
+	ensure_vsync_tick (np);
+	if (np->play_icon_area != NULL)
+		gtk_widget_queue_draw (np->play_icon_area);
+}
 
 /* ---------- Color, Blur & Surface Cache Helpers ---------- */
 
@@ -1146,6 +1390,8 @@ on_frame_tick (GtkWidget *widget, GdkFrameClock *frame_clock, gpointer user_data
 	gboolean still_animating = FALSE;
 	gboolean redraw_lyrics = FALSE;
 	gboolean redraw_art = FALSE;
+	gboolean redraw_play = FALSE;
+	double target_play_morph;
 	guint i;
 
 	if (!np->is_active || !gtk_widget_get_mapped (np->root)) {
@@ -1156,6 +1402,24 @@ on_frame_tick (GtkWidget *widget, GdkFrameClock *frame_clock, gpointer user_data
 	dt = (np->last_frame_us > 0) ? (double) (now_us - np->last_frame_us) / 1000000.0 : 0.0166;
 	dt = CLAMP (dt, 0.004, 0.05);
 	np->last_frame_us = now_us;
+
+	/* 0. Subtle Play/Pause click spring & glyph morph */
+	target_play_morph = np->is_playing ? 1.0 : 0.0;
+	if (fabs (np->play_morph_t - target_play_morph) > 0.004) {
+		double k_play = 1.0 - exp (-dt * 18.0);
+		np->play_morph_t += (target_play_morph - np->play_morph_t) * k_play;
+		redraw_play = TRUE;
+		still_animating = TRUE;
+	} else if (np->play_morph_t != target_play_morph) {
+		np->play_morph_t = target_play_morph;
+		redraw_play = TRUE;
+	}
+
+	if (np->play_pulse_t < 0.999) {
+		np->play_pulse_t = MIN (1.0, np->play_pulse_t + dt / 0.22);
+		redraw_play = TRUE;
+		still_animating = TRUE;
+	}
 
 	/* 1. Hero Artwork Play/Pause Breathing Scale */
 	if (np->mode == NP_MODE_ART) {
@@ -1257,6 +1521,8 @@ on_frame_tick (GtkWidget *widget, GdkFrameClock *frame_clock, gpointer user_data
 		gtk_widget_queue_draw (np->hero_art_area);
 	if (redraw_lyrics && np->lyrics_area != NULL)
 		gtk_widget_queue_draw (np->lyrics_area);
+	if (redraw_play && np->play_icon_area != NULL)
+		gtk_widget_queue_draw (np->play_icon_area);
 
 	if (!still_animating) {
 		np->tick_id = 0;
@@ -1285,7 +1551,7 @@ stop_vsync_tick (NeonNowPlaying *np)
 	}
 }
 
-/* ---------- Queue View with Real Rounded Album Art Thumbnails ---------- */
+/* ---------- Queue View with Cached Rounded Album Art Thumbnails ---------- */
 
 static gboolean
 on_queue_thumb_draw (GtkWidget *widget, cairo_t *cr, gpointer user_data)
@@ -1296,13 +1562,22 @@ on_queue_thumb_draw (GtkWidget *widget, cairo_t *cr, gpointer user_data)
 	int side = MIN (w, h);
 	cairo_surface_t *surf;
 
-	if (side <= 4)
+	if (side <= 4 || rc == NULL || !rc->alive || rc->np == NULL)
 		return FALSE;
 
-	surf = create_rounded_art_surface (rc->thumb, side, 6.0);
-	cairo_set_source_surface (cr, surf, (w - side) * 0.5, (h - side) * 0.5);
-	cairo_paint (cr);
-	cairo_surface_destroy (surf);
+	if (rc->cached_surf != NULL) {
+		surf = rc->cached_surf;
+	} else {
+		if (rc->np->shared_queue_fallback == NULL)
+			rc->np->shared_queue_fallback = create_rounded_art_surface (NULL, 40, 6.0);
+		surf = rc->np->shared_queue_fallback;
+	}
+
+	if (surf != NULL) {
+		int sw = cairo_image_surface_get_width (surf);
+		cairo_set_source_surface (cr, surf, (w - sw) * 0.5, (h - sw) * 0.5);
+		cairo_paint (cr);
+	}
 	return FALSE;
 }
 
@@ -1315,12 +1590,44 @@ on_queue_row_art_cb (RBExtDBKey *key, RBExtDBKey *store_key, const char *filenam
 	if (data != NULL && G_VALUE_HOLDS (data, GDK_TYPE_PIXBUF)) {
 		GdkPixbuf *px = GDK_PIXBUF (g_value_get_object (data));
 		if (px != NULL) {
-			g_clear_object (&rc->thumb);
-			rc->thumb = gdk_pixbuf_scale_simple (px, 40, 40, GDK_INTERP_BILINEAR);
+			g_clear_pointer (&rc->cached_surf, cairo_surface_destroy);
+			rc->cached_surf = create_rounded_art_surface (px, 40, 6.0);
 			if (rc->art_area != NULL && GTK_IS_WIDGET (rc->art_area))
 				gtk_widget_queue_draw (rc->art_area);
 		}
 	}
+}
+
+static gboolean
+on_queue_art_batch_idle (gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	int dispatched = 0;
+
+	if (np->queue_row_ctxs == NULL || np->art_store == NULL) {
+		np->queue_art_idle_id = 0;
+		return G_SOURCE_REMOVE;
+	}
+
+	while (np->queue_art_next_idx < np->queue_row_ctxs->len && dispatched < 3) {
+		QueueRowCtx *rc = (QueueRowCtx *) g_ptr_array_index (np->queue_row_ctxs, np->queue_art_next_idx);
+		np->queue_art_next_idx++;
+		if (rc != NULL && rc->alive && !rc->art_requested && rc->entry != NULL) {
+			RBExtDBKey *key = rhythmdb_entry_create_ext_db_key (rc->entry, RHYTHMDB_PROP_ALBUM);
+			rc->art_requested = TRUE;
+			rb_ext_db_request (np->art_store, key,
+					   (RBExtDBRequestCallback) on_queue_row_art_cb,
+					   rc, NULL);
+			rb_ext_db_key_free (key);
+			dispatched++;
+		}
+	}
+
+	if (np->queue_art_next_idx >= np->queue_row_ctxs->len) {
+		np->queue_art_idle_id = 0;
+		return G_SOURCE_REMOVE;
+	}
+	return G_SOURCE_CONTINUE;
 }
 
 static void
@@ -1336,16 +1643,24 @@ static void
 clear_queue_row_ctxs (NeonNowPlaying *np)
 {
 	guint i;
+
+	if (np->queue_art_idle_id != 0) {
+		g_source_remove (np->queue_art_idle_id);
+		np->queue_art_idle_id = 0;
+	}
+	np->queue_art_next_idx = 0;
+
 	if (np->queue_row_ctxs == NULL)
 		return;
 	for (i = 0; i < np->queue_row_ctxs->len; i++) {
 		QueueRowCtx *rc = (QueueRowCtx *) g_ptr_array_index (np->queue_row_ctxs, i);
 		rc->alive = FALSE;
-		rb_ext_db_cancel_requests (np->art_store, (RBExtDBRequestCallback) on_queue_row_art_cb, rc);
+		if (rc->art_requested && np->art_store != NULL)
+			rb_ext_db_cancel_requests (np->art_store, (RBExtDBRequestCallback) on_queue_row_art_cb, rc);
 		if (rc->entry != NULL)
 			rhythmdb_entry_unref (rc->entry);
 		g_clear_object (&rc->source);
-		g_clear_object (&rc->thumb);
+		g_clear_pointer (&rc->cached_surf, cairo_surface_destroy);
 		g_free (rc);
 	}
 	g_ptr_array_set_size (np->queue_row_ctxs, 0);
@@ -1366,7 +1681,6 @@ append_queue_track_row (NeonNowPlaying *np, RhythmDBEntry *entry, RBSource *sour
 	const char *artist;
 	gint64 dur_sec;
 	g_autofree char *dur_str = NULL;
-	RBExtDBKey *key;
 
 	title = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_TITLE);
 	artist = rhythmdb_entry_get_string (entry, RHYTHMDB_PROP_ARTIST);
@@ -1423,12 +1737,6 @@ append_queue_track_row (NeonNowPlaying *np, RhythmDBEntry *entry, RBSource *sour
 
 	g_signal_connect (btn, "clicked", G_CALLBACK (on_queue_row_clicked), rc);
 	gtk_box_pack_start (GTK_BOX (np->queue_list_box), btn, FALSE, FALSE, 0);
-
-	key = rhythmdb_entry_create_ext_db_key (entry, RHYTHMDB_PROP_ALBUM);
-	rb_ext_db_request (np->art_store, key,
-			   (RBExtDBRequestCallback) on_queue_row_art_cb,
-			   rc, NULL);
-	rb_ext_db_key_free (key);
 }
 
 static void
@@ -1439,10 +1747,15 @@ rebuild_queue_view (NeonNowPlaying *np)
 	RBSource *queue_src = NULL;
 	RBSource *src = NULL;
 	int added = 0;
-	const int max_items = 20;
+	const int max_items = 14;
 
 	if (np->queue_list_box == NULL)
 		return;
+
+	if (np->queue_prewarm_id != 0) {
+		g_source_remove (np->queue_prewarm_id);
+		np->queue_prewarm_id = 0;
+	}
 
 	clear_queue_row_ctxs (np);
 
@@ -1522,6 +1835,35 @@ rebuild_queue_view (NeonNowPlaying *np)
 	}
 
 	gtk_widget_show_all (np->queue_list_box);
+	np->queue_dirty = FALSE;
+
+	/* Stagger album-art fetches across idle frames so opening Queue never hitches */
+	if (np->queue_row_ctxs->len > 0) {
+		np->queue_art_next_idx = 0;
+		np->queue_art_idle_id = g_idle_add_full (G_PRIORITY_DEFAULT_IDLE,
+							 on_queue_art_batch_idle,
+							 np, NULL);
+	}
+}
+
+static gboolean
+on_queue_prewarm_timeout (gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	np->queue_prewarm_id = 0;
+	if (np->is_active && np->queue_dirty)
+		rebuild_queue_view (np);
+	return G_SOURCE_REMOVE;
+}
+
+static void
+schedule_queue_prewarm (NeonNowPlaying *np)
+{
+	if (np->queue_prewarm_id != 0)
+		g_source_remove (np->queue_prewarm_id);
+	np->queue_prewarm_id = g_timeout_add_full (G_PRIORITY_LOW, 180,
+						   on_queue_prewarm_timeout,
+						   np, NULL);
 }
 
 /* ---------- Mode Switching & Sync ---------- */
@@ -1544,19 +1886,25 @@ set_np_mode (NeonNowPlaying *np, NeonNPMode mode)
 	} else if (mode == NP_MODE_QUEUE) {
 		child_name = "queue";
 		compact_hdr = TRUE;
-		rebuild_queue_view (np);
+		if (np->queue_dirty)
+			rebuild_queue_view (np);
 	} else {
 		child_name = "art";
 		compact_hdr = FALSE;
 	}
 
 	gtk_revealer_set_reveal_child (GTK_REVEALER (np->compact_revealer), compact_hdr);
+	if (np->lyrics_tools_revealer != NULL)
+		gtk_revealer_set_reveal_child (GTK_REVEALER (np->lyrics_tools_revealer), mode == NP_MODE_LYRICS);
 	gtk_stack_set_visible_child_name (GTK_STACK (np->mode_stack), child_name);
 
 	np->syncing_dock = TRUE;
 	gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (np->dock_lyrics_btn), mode == NP_MODE_LYRICS);
 	gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (np->dock_queue_btn), mode == NP_MODE_QUEUE);
 	np->syncing_dock = FALSE;
+
+	if (np->dock_lyrics_icon != NULL)
+		gtk_widget_queue_draw (np->dock_lyrics_icon);
 
 	sync_live_preview_bar (np);
 	ensure_vsync_tick (np);
@@ -1761,16 +2109,14 @@ on_art_added (RBExtDB *db, RBExtDBKey *key, const char *filename, GValue *data, 
 static void
 sync_play_button (NeonNowPlaying *np)
 {
-	GtkWidget *img;
 	if (np->play_btn == NULL)
 		return;
-	img = gtk_button_get_image (GTK_BUTTON (np->play_btn));
-	if (img != NULL) {
-		g_object_set (img, "icon-name",
-			      np->is_playing ? "media-playback-pause-symbolic"
-					     : "media-playback-start-symbolic",
-			      NULL);
-	}
+	gtk_widget_set_tooltip_text (np->play_btn,
+				     np->is_playing ? _("Pause playback") : _("Play current track"));
+	if (!np->is_active)
+		np->play_morph_t = np->is_playing ? 1.0 : 0.0;
+	if (np->play_icon_area != NULL)
+		gtk_widget_queue_draw (np->play_icon_area);
 }
 
 static void
@@ -1889,8 +2235,11 @@ sync_entry (NeonNowPlaying *np, RhythmDBEntry *entry)
 	sync_time_ui (np);
 	sync_quality_badge (np);
 	trigger_lyrics_fetch (np, FALSE);
+	np->queue_dirty = TRUE;
 	if (np->mode == NP_MODE_QUEUE)
 		rebuild_queue_view (np);
+	else if (np->is_active)
+		schedule_queue_prewarm (np);
 
 	if (np->hero_art_area != NULL) gtk_widget_queue_draw (np->hero_art_area);
 	if (np->mini_art_area != NULL) gtk_widget_queue_draw (np->mini_art_area);
@@ -1909,7 +2258,10 @@ static void
 on_playing_changed (RBShellPlayer *player, gboolean playing, gpointer user_data)
 {
 	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	gboolean changed = (np->is_playing != playing);
 	np->is_playing = playing;
+	if (changed && np->is_active)
+		np->play_pulse_t = 0.0;
 	sync_play_button (np);
 	ensure_vsync_tick (np);
 }
@@ -2160,10 +2512,11 @@ neon_nowplaying_new (RBShellPlayer           *player,
 	GtkWidget *grab_handle;
 	GtkWidget *compact_box;
 	GtkWidget *compact_meta;
+	GtkWidget *compact_actions;
+	GtkWidget *lyrics_tools_box;
 	GtkWidget *art_page;
 	GtkWidget *art_meta_row;
 	GtkWidget *art_meta_vbox;
-	GtkWidget *lyrics_tools;
 	GtkWidget *queue_page;
 	GtkWidget *queue_title;
 	GtkWidget *queue_now_lbl;
@@ -2195,6 +2548,9 @@ neon_nowplaying_new (RBShellPlayer           *player,
 	np->active_line = -1;
 	np->hovered_line = -1;
 	np->art_scale_anim = 0.91;
+	np->play_morph_t = 0.0;
+	np->play_pulse_t = 1.0;
+	np->queue_dirty = TRUE;
 	np->queue_row_ctxs = g_ptr_array_new ();
 	set_default_palette (np);
 
@@ -2281,10 +2637,38 @@ neon_nowplaying_new (RBShellPlayer           *player,
 	gtk_box_pack_start (GTK_BOX (compact_meta), np->mini_artist_lbl, FALSE, FALSE, 0);
 	gtk_box_pack_start (GTK_BOX (compact_box), compact_meta, TRUE, TRUE, 0);
 
+	compact_actions = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+	gtk_widget_set_valign (compact_actions, GTK_ALIGN_CENTER);
+
+	np->lyrics_tools_revealer = gtk_revealer_new ();
+	gtk_revealer_set_transition_type (GTK_REVEALER (np->lyrics_tools_revealer),
+					  GTK_REVEALER_TRANSITION_TYPE_CROSSFADE);
+	gtk_revealer_set_transition_duration (GTK_REVEALER (np->lyrics_tools_revealer), 150);
+	gtk_revealer_set_reveal_child (GTK_REVEALER (np->lyrics_tools_revealer), TRUE);
+
+	lyrics_tools_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+	np->lyrics_refresh_btn = make_np_icon_btn ("view-refresh-symbolic", 15,
+						   _("Reload Lyrics — re-fetch synced lyrics from track tags or online"),
+						   NULL, FALSE, "neon-np-top-icon-btn");
+	g_signal_connect (np->lyrics_refresh_btn, "clicked", G_CALLBACK (on_refresh_lyrics_clicked), np);
+
+	np->lyrics_load_btn = make_np_icon_btn ("document-open-symbolic", 15,
+						_("Import Lyrics — load a local .lrc or .txt lyrics file for this song"),
+						NULL, FALSE, "neon-np-top-icon-btn");
+	g_signal_connect (np->lyrics_load_btn, "clicked", G_CALLBACK (on_load_lrc_clicked), np);
+
+	gtk_box_pack_start (GTK_BOX (lyrics_tools_box), np->lyrics_refresh_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start (GTK_BOX (lyrics_tools_box), np->lyrics_load_btn, FALSE, FALSE, 0);
+	gtk_container_add (GTK_CONTAINER (np->lyrics_tools_revealer), lyrics_tools_box);
+
 	np->mini_lib_btn = make_np_icon_btn ("view-grid-symbolic", 15,
-					     _("Open Full Library"), NULL, FALSE, "neon-np-top-icon-btn");
+					     _("Open Full Library — return to songs, albums, and playlists"),
+					     NULL, FALSE, "neon-np-top-icon-btn");
 	g_signal_connect (np->mini_lib_btn, "clicked", G_CALLBACK (on_back_clicked), np);
-	gtk_box_pack_end (GTK_BOX (compact_box), np->mini_lib_btn, FALSE, FALSE, 0);
+
+	gtk_box_pack_start (GTK_BOX (compact_actions), np->lyrics_tools_revealer, FALSE, FALSE, 0);
+	gtk_box_pack_start (GTK_BOX (compact_actions), np->mini_lib_btn, FALSE, FALSE, 0);
+	gtk_box_pack_end (GTK_BOX (compact_box), compact_actions, FALSE, FALSE, 0);
 
 	gtk_container_add (GTK_CONTAINER (np->compact_revealer), compact_box);
 	gtk_box_pack_start (GTK_BOX (np->center_col), np->compact_revealer, FALSE, FALSE, 0);
@@ -2292,7 +2676,7 @@ neon_nowplaying_new (RBShellPlayer           *player,
 	/* Middle 3-Mode Stage Stack */
 	np->mode_stack = gtk_stack_new ();
 	gtk_stack_set_transition_type (GTK_STACK (np->mode_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
-	gtk_stack_set_transition_duration (GTK_STACK (np->mode_stack), 200);
+	gtk_stack_set_transition_duration (GTK_STACK (np->mode_stack), 160);
 	gtk_widget_set_vexpand (np->mode_stack, TRUE);
 	gtk_box_pack_start (GTK_BOX (np->center_col), np->mode_stack, TRUE, TRUE, 0);
 
@@ -2342,24 +2726,6 @@ neon_nowplaying_new (RBShellPlayer           *player,
 	g_signal_connect (np->lyrics_area, "button-press-event", G_CALLBACK (on_lyrics_button_press), np);
 	g_signal_connect (np->lyrics_area, "scroll-event", G_CALLBACK (on_lyrics_scroll), np);
 	gtk_container_add (GTK_CONTAINER (np->lyrics_overlay), np->lyrics_area);
-
-	/* Subtle corner floating icons on lyrics pane (Refresh & Load .lrc) */
-	lyrics_tools = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-	gtk_widget_set_valign (lyrics_tools, GTK_ALIGN_END);
-	gtk_widget_set_margin_bottom (lyrics_tools, 8);
-	gtk_widget_set_margin_start (lyrics_tools, 8);
-	gtk_widget_set_margin_end (lyrics_tools, 8);
-
-	np->lyrics_refresh_btn = make_np_icon_btn ("view-refresh-symbolic", 14,
-						   _("Refresh Lyrics"), NULL, FALSE, "neon-np-lyrics-tool-btn");
-	g_signal_connect (np->lyrics_refresh_btn, "clicked", G_CALLBACK (on_refresh_lyrics_clicked), np);
-	np->lyrics_load_btn = make_np_icon_btn ("document-open-symbolic", 14,
-						_("Load .lrc File"), NULL, FALSE, "neon-np-lyrics-tool-btn");
-	g_signal_connect (np->lyrics_load_btn, "clicked", G_CALLBACK (on_load_lrc_clicked), np);
-
-	gtk_box_pack_start (GTK_BOX (lyrics_tools), np->lyrics_refresh_btn, FALSE, FALSE, 0);
-	gtk_box_pack_end (GTK_BOX (lyrics_tools), np->lyrics_load_btn, FALSE, FALSE, 0);
-	gtk_overlay_add_overlay (GTK_OVERLAY (np->lyrics_overlay), lyrics_tools);
 	gtk_stack_add_named (GTK_STACK (np->mode_stack), np->lyrics_overlay, "lyrics");
 
 	/* --- Page 2: Apple Music Queue / Playing Next --- */
@@ -2469,11 +2835,26 @@ neon_nowplaying_new (RBShellPlayer           *player,
 	gtk_widget_set_margin_bottom (transport_row, 10);
 
 	np->prev_btn = make_np_icon_btn ("media-skip-backward-symbolic", 28,
-					 _("Previous"), "app.play-previous", FALSE, "neon-np-big-skip");
-	np->play_btn = make_np_icon_btn ("media-playback-start-symbolic", 34,
-					 _("Play / Pause"), "app.play", FALSE, "neon-np-big-play");
+					 _("Previous Track"), "app.play-previous", FALSE, "neon-np-big-skip");
+
+	np->play_btn = gtk_button_new ();
+	gtk_button_set_relief (GTK_BUTTON (np->play_btn), GTK_RELIEF_NONE);
+	gtk_button_set_focus_on_click (GTK_BUTTON (np->play_btn), FALSE);
+	gtk_widget_set_valign (np->play_btn, GTK_ALIGN_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (np->play_btn), "neon-np-btn");
+	gtk_style_context_add_class (gtk_widget_get_style_context (np->play_btn), "neon-np-big-play");
+	gtk_widget_set_tooltip_text (np->play_btn, _("Play / Pause"));
+	gtk_actionable_set_action_name (GTK_ACTIONABLE (np->play_btn), "app.play");
+	np->play_icon_area = gtk_drawing_area_new ();
+	gtk_widget_set_size_request (np->play_icon_area, 52, 52);
+	g_signal_connect (np->play_icon_area, "draw", G_CALLBACK (on_play_icon_draw), np);
+	gtk_container_add (GTK_CONTAINER (np->play_btn), np->play_icon_area);
+	g_signal_connect (np->play_btn, "button-press-event", G_CALLBACK (on_play_btn_press), np);
+	g_signal_connect (np->play_btn, "button-release-event", G_CALLBACK (on_play_btn_release), np);
+	g_signal_connect (np->play_btn, "clicked", G_CALLBACK (on_play_btn_clicked), np);
+
 	np->next_btn = make_np_icon_btn ("media-skip-forward-symbolic", 28,
-					 _("Next"), "app.play-next", FALSE, "neon-np-big-skip");
+					 _("Next Track"), "app.play-next", FALSE, "neon-np-big-skip");
 
 	gtk_box_pack_start (GTK_BOX (transport_row), np->prev_btn, FALSE, FALSE, 0);
 	gtk_box_pack_start (GTK_BOX (transport_row), np->play_btn, FALSE, FALSE, 0);
@@ -2510,26 +2891,39 @@ neon_nowplaying_new (RBShellPlayer           *player,
 	gtk_widget_set_margin_start (dock_row, 28);
 	gtk_widget_set_margin_end (dock_row, 28);
 
-	np->dock_lyrics_btn = make_np_icon_btn ("format-justify-left-symbolic", 17,
-						_("Synced Lyrics (Ctrl+L)"), NULL, TRUE, "neon-np-dock-btn");
+	np->dock_lyrics_btn = gtk_toggle_button_new ();
+	gtk_button_set_relief (GTK_BUTTON (np->dock_lyrics_btn), GTK_RELIEF_NONE);
+	gtk_button_set_focus_on_click (GTK_BUTTON (np->dock_lyrics_btn), FALSE);
+	gtk_widget_set_valign (np->dock_lyrics_btn, GTK_ALIGN_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (np->dock_lyrics_btn), "neon-np-btn");
+	gtk_style_context_add_class (gtk_widget_get_style_context (np->dock_lyrics_btn), "neon-np-dock-btn");
+	gtk_style_context_add_class (gtk_widget_get_style_context (np->dock_lyrics_btn), "neon-np-lyrics-dock-btn");
+	gtk_widget_set_tooltip_text (np->dock_lyrics_btn, _("Synced Lyrics — toggle live time-synced lyrics (Ctrl+L)"));
+	np->dock_lyrics_icon = gtk_drawing_area_new ();
+	gtk_widget_set_size_request (np->dock_lyrics_icon, 26, 26);
+	g_signal_connect (np->dock_lyrics_icon, "draw", G_CALLBACK (on_dock_lyrics_icon_draw), np);
+	gtk_container_add (GTK_CONTAINER (np->dock_lyrics_btn), np->dock_lyrics_icon);
 	g_signal_connect (np->dock_lyrics_btn, "toggled", G_CALLBACK (on_dock_lyrics_toggled), np);
 
 	order_pill = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
 	gtk_style_context_add_class (gtk_widget_get_style_context (order_pill), "neon-np-order-pill");
 
 	np->dock_shuffle_btn = make_np_icon_btn ("media-playlist-shuffle-symbolic", 15,
-						 _("Shuffle"), "app.play-shuffle", TRUE, "neon-np-order-btn");
+						 _("Shuffle — play upcoming songs in random order"),
+						 "app.play-shuffle", TRUE, "neon-np-order-btn");
 	gtk_actionable_set_action_target_value (GTK_ACTIONABLE (np->dock_shuffle_btn), g_variant_new_boolean (TRUE));
 
 	np->dock_repeat_btn = make_np_icon_btn ("media-playlist-repeat-symbolic", 15,
-						_("Repeat"), "app.play-repeat", TRUE, "neon-np-order-btn");
+						_("Repeat — loop the current queue or playlist"),
+						"app.play-repeat", TRUE, "neon-np-order-btn");
 	gtk_actionable_set_action_target_value (GTK_ACTIONABLE (np->dock_repeat_btn), g_variant_new_boolean (TRUE));
 
 	gtk_box_pack_start (GTK_BOX (order_pill), np->dock_shuffle_btn, FALSE, FALSE, 0);
 	gtk_box_pack_start (GTK_BOX (order_pill), np->dock_repeat_btn, FALSE, FALSE, 0);
 
 	np->dock_queue_btn = make_np_icon_btn ("view-list-symbolic", 17,
-					       _("Playing Next Queue"), NULL, TRUE, "neon-np-dock-btn");
+					       _("Playing Next — view and jump to upcoming songs in queue"),
+					       NULL, TRUE, "neon-np-dock-btn");
 	g_signal_connect (np->dock_queue_btn, "toggled", G_CALLBACK (on_dock_queue_toggled), np);
 
 	gtk_box_pack_start (GTK_BOX (dock_row), np->dock_lyrics_btn, FALSE, FALSE, 0);
@@ -2560,6 +2954,7 @@ neon_nowplaying_new (RBShellPlayer           *player,
 	if (rb_shell_player_get_playing (player, &playing, NULL))
 		np->is_playing = playing;
 	np->art_scale_anim = np->is_playing ? 1.0 : 0.91;
+	np->play_morph_t = np->is_playing ? 1.0 : 0.0;
 	sync_play_button (np);
 
 	cur_entry = rb_shell_player_get_playing_entry (player);
@@ -2589,8 +2984,15 @@ neon_nowplaying_set_active (NeonNowPlaying *np, gboolean active, gboolean show_l
 
 	np->is_active = active;
 	if (active) {
+		np->queue_dirty = TRUE;
+		np->play_morph_t = np->is_playing ? 1.0 : 0.0;
 		set_np_mode (np, show_lyrics ? NP_MODE_LYRICS : NP_MODE_ART);
+		schedule_queue_prewarm (np);
 	} else {
+		if (np->queue_prewarm_id != 0) {
+			g_source_remove (np->queue_prewarm_id);
+			np->queue_prewarm_id = 0;
+		}
 		stop_vsync_tick (np);
 	}
 }
@@ -2624,8 +3026,13 @@ neon_nowplaying_destroy (NeonNowPlaying *np)
 		return;
 
 	stop_vsync_tick (np);
+	if (np->queue_prewarm_id != 0) {
+		g_source_remove (np->queue_prewarm_id);
+		np->queue_prewarm_id = 0;
+	}
 	clear_queue_row_ctxs (np);
 	g_clear_pointer (&np->queue_row_ctxs, g_ptr_array_unref);
+	g_clear_pointer (&np->shared_queue_fallback, cairo_surface_destroy);
 
 	if (np->lyrics_cancel != NULL) {
 		g_cancellable_cancel (np->lyrics_cancel);

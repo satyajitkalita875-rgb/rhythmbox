@@ -208,8 +208,8 @@ about_action_cb (GSimpleAction *action, GVariant *parameters, gpointer user_data
 	GtkWidget *close_btn;
 	GtkWidget *close_img;
 	GtkWidget *body;
-	GtkWidget *badge;
-	GtkWidget *badge_icon;
+	GtkWidget *logo_img;
+	GdkPixbuf *logo_pb = NULL;
 	GtkWidget *title_lbl;
 	GtkWidget *ver_lbl;
 	GtkWidget *desc_lbl;
@@ -273,16 +273,29 @@ about_action_cb (GSimpleAction *action, GVariant *parameters, gpointer user_data
 	gtk_style_context_add_class (gtk_widget_get_style_context (body), "neon-about-body");
 	gtk_box_pack_start (GTK_BOX (vbox), body, TRUE, TRUE, 0);
 
-	badge = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-	gtk_widget_set_halign (badge, GTK_ALIGN_CENTER);
-	gtk_widget_set_size_request (badge, 66, 66);
-	gtk_style_context_add_class (gtk_widget_get_style_context (badge), "neon-about-badge");
-	badge_icon = gtk_image_new_from_icon_name ("audio-x-generic-symbolic", GTK_ICON_SIZE_DIALOG);
-	gtk_image_set_pixel_size (GTK_IMAGE (badge_icon), 32);
-	gtk_widget_set_halign (badge_icon, GTK_ALIGN_CENTER);
-	gtk_widget_set_valign (badge_icon, GTK_ALIGN_CENTER);
-	gtk_box_pack_start (GTK_BOX (badge), badge_icon, TRUE, TRUE, 0);
-	gtk_box_pack_start (GTK_BOX (body), badge, FALSE, FALSE, 0);
+	/* Load the custom NEON Music SVG app icon cleanly */
+	{
+		GtkIconTheme *theme = gtk_icon_theme_get_default ();
+		if (theme != NULL) {
+			logo_pb = gtk_icon_theme_load_icon (theme, "neon-music", 88,
+							    GTK_ICON_LOOKUP_FORCE_SIZE, NULL);
+		}
+		if (logo_pb == NULL) {
+			g_autofree char *svg_path = g_build_filename (DATADIR, "icons", "hicolor",
+								      "scalable", "apps", "neon-music.svg", NULL);
+			logo_pb = gdk_pixbuf_new_from_file_at_scale (svg_path, 88, 88, TRUE, NULL);
+		}
+	}
+
+	if (logo_pb != NULL) {
+		logo_img = gtk_image_new_from_pixbuf (logo_pb);
+		g_object_unref (logo_pb);
+	} else {
+		logo_img = gtk_image_new_from_icon_name ("neon-music", GTK_ICON_SIZE_DIALOG);
+		gtk_image_set_pixel_size (GTK_IMAGE (logo_img), 84);
+	}
+	gtk_widget_set_halign (logo_img, GTK_ALIGN_CENTER);
+	gtk_box_pack_start (GTK_BOX (body), logo_img, FALSE, FALSE, 0);
 
 	title_lbl = gtk_label_new (_("NEON Music"));
 	gtk_style_context_add_class (gtk_widget_get_style_context (title_lbl), "neon-about-title");
