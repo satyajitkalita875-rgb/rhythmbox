@@ -95,6 +95,9 @@
 #include "rb-song-info.h"
 #include "rb-missing-plugins.h"
 #include "rb-header.h"
+#include "neon-theme.h"
+#include "neon-nowplaying.h"
+#include "neon-playerbar.h"
 #include "rb-podcast-manager.h"
 #include "rb-podcast-main-source.h"
 #include "rb-podcast-entry-types.h"
@@ -241,6 +244,7 @@ struct _RBShellPrivate
 	GtkAccelGroup *accel_group;
 
 	GtkWidget *main_vbox;
+	GtkWidget *root_stack;
 	GtkWidget *paned;
 	GtkWidget *right_paned;
 	RBDisplayPageTree *display_page_tree;
@@ -249,6 +253,14 @@ struct _RBShellPrivate
 	GtkWidget *queue_sidebar;
 	GtkWidget *menu_button;
 	GtkWidget *play_button;
+
+	GtkWidget *sidebar_wc_box;
+	GtkWidget *sidebar_brand_label;
+	GtkWidget *content_wc_left_box;
+	GtkWidget *content_wc_right_box;
+	NeonPlayerBar *player_bar;
+	NeonNowPlaying *now_playing;
+	gboolean in_now_playing;
 
 	GtkBox *sidebar_container;
 	GtkBox *right_sidebar_container;
@@ -579,8 +591,9 @@ construct_widgets (RBShell *shell)
 
 
 	shell->priv->header = rb_header_new (shell->priv->player_shell, shell->priv->db);
+	g_object_ref_sink (shell->priv->header);
 	g_object_set (shell->priv->player_shell, "header", shell->priv->header, NULL);
-	gtk_widget_show (GTK_WIDGET (shell->priv->header));
+	gtk_widget_hide (GTK_WIDGET (shell->priv->header));
 	g_settings_bind (shell->priv->settings, "time-display", shell->priv->header, "show-remaining", G_SETTINGS_BIND_DEFAULT);
 
 	g_signal_connect_object (shell->priv->display_page_tree, "selected",
@@ -678,7 +691,13 @@ construct_widgets (RBShell *shell)
 	gtk_box_pack_start (GTK_BOX (shell->priv->main_vbox), shell->priv->paned, TRUE, TRUE, 0);
 	gtk_widget_show_all (shell->priv->main_vbox);
 
-	gtk_container_add (GTK_CONTAINER (win), shell->priv->main_vbox);
+	shell->priv->root_stack = gtk_stack_new ();
+	gtk_stack_set_transition_type (GTK_STACK (shell->priv->root_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
+	gtk_stack_set_transition_duration (GTK_STACK (shell->priv->root_stack), 240);
+	gtk_stack_add_named (GTK_STACK (shell->priv->root_stack), shell->priv->main_vbox, "library");
+	gtk_widget_show (shell->priv->root_stack);
+
+	gtk_container_add (GTK_CONTAINER (win), shell->priv->root_stack);
 
 	rb_profile_end ("constructing widgets");
 }
@@ -727,11 +746,12 @@ make_header_icon_button (const char *icon_name,
 	GtkWidget *img;
 
 	btn = is_toggle ? gtk_toggle_button_new () : gtk_button_new ();
-	img = gtk_image_new_from_icon_name (icon_name, GTK_ICON_SIZE_SMALL_TOOLBAR);
+	img = gtk_image_new_from_icon_name (icon_name, GTK_ICON_SIZE_MENU);
 	gtk_button_set_image (GTK_BUTTON (btn), img);
 	gtk_button_set_always_show_image (GTK_BUTTON (btn), TRUE);
 	gtk_button_set_focus_on_click (GTK_BUTTON (btn), FALSE);
 	gtk_widget_set_valign (btn, GTK_ALIGN_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (btn), "neon-chrome-icon-btn");
 	if (tooltip != NULL)
 		gtk_widget_set_tooltip_text (btn, tooltip);
 	if (action_name != NULL)
@@ -739,105 +759,268 @@ make_header_icon_button (const char *icon_name,
 	return btn;
 }
 
+static gboolean
+on_shell_drag_press (GtkWidget *widget, GdkEventButton *event, RBShell *shell)
+{
+	if (event->button != 1)
+		return FALSE;
+
+	if (event->type == GDK_2BUTTON_PRESS) {
+		if (gdk_window_get_state (gtk_widget_get_window (shell->priv->window)) & GDK_WINDOW_STATE_MAXIMIZED)
+			gtk_window_unmaximize (GTK_WINDOW (shell->priv->window));
+		else
+			gtk_window_maximize (GTK_WINDOW (shell->priv->window));
+		return TRUE;
+	}
+
+	if (event->type == GDK_BUTTON_PRESS) {
+		gtk_window_begin_move_drag (GTK_WINDOW (shell->priv->window),
+					    event->button,
+					    (gint) event->x_root,
+					    (gint) event->y_root,
+					    event->time);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static void
+on_shell_wc_close (GtkButton *btn, RBShell *shell)
+{
+	gtk_window_close (GTK_WINDOW (shell->priv->window));
+}
+
+static void
+on_shell_wc_minimize (GtkButton *btn, RBShell *shell)
+{
+	gtk_window_iconify (GTK_WINDOW (shell->priv->window));
+}
+
+static void
+on_shell_wc_maximize (GtkButton *btn, RBShell *shell)
+{
+	if (gdk_window_get_state (gtk_widget_get_window (shell->priv->window)) & GDK_WINDOW_STATE_MAXIMIZED)
+		gtk_window_unmaximize (GTK_WINDOW (shell->priv->window));
+	else
+		gtk_window_maximize (GTK_WINDOW (shell->priv->window));
+}
+
+static GtkWidget *
+make_shell_wc_btn (const char *cls, const char *icon_name, GCallback cb, RBShell *shell)
+{
+	GtkWidget *btn = gtk_button_new ();
+	GtkWidget *img = gtk_image_new_from_icon_name (icon_name, GTK_ICON_SIZE_MENU);
+	gtk_button_set_image (GTK_BUTTON (btn), img);
+	gtk_button_set_always_show_image (GTK_BUTTON (btn), TRUE);
+	gtk_button_set_focus_on_click (GTK_BUTTON (btn), FALSE);
+	gtk_widget_set_valign (btn, GTK_ALIGN_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (btn), "titlebutton");
+	gtk_style_context_add_class (gtk_widget_get_style_context (btn), "neon-wc-btn");
+	gtk_style_context_add_class (gtk_widget_get_style_context (btn), cls);
+	g_signal_connect (btn, "clicked", cb, shell);
+	return btn;
+}
+
+static void
+populate_shell_wc_box (GtkWidget *box, gboolean macos_left_order, RBShell *shell)
+{
+	GList *children = gtk_container_get_children (GTK_CONTAINER (box));
+	GList *l;
+	for (l = children; l != NULL; l = l->next)
+		gtk_widget_destroy (GTK_WIDGET (l->data));
+	g_list_free (children);
+
+	if (macos_left_order) {
+		gtk_box_pack_start (GTK_BOX (box), make_shell_wc_btn ("close", "window-close-symbolic", G_CALLBACK (on_shell_wc_close), shell), FALSE, FALSE, 0);
+		gtk_box_pack_start (GTK_BOX (box), make_shell_wc_btn ("minimize", "window-minimize-symbolic", G_CALLBACK (on_shell_wc_minimize), shell), FALSE, FALSE, 0);
+		gtk_box_pack_start (GTK_BOX (box), make_shell_wc_btn ("maximize", "window-maximize-symbolic", G_CALLBACK (on_shell_wc_maximize), shell), FALSE, FALSE, 0);
+	} else {
+		gtk_box_pack_start (GTK_BOX (box), make_shell_wc_btn ("minimize", "window-minimize-symbolic", G_CALLBACK (on_shell_wc_minimize), shell), FALSE, FALSE, 0);
+		gtk_box_pack_start (GTK_BOX (box), make_shell_wc_btn ("maximize", "window-maximize-symbolic", G_CALLBACK (on_shell_wc_maximize), shell), FALSE, FALSE, 0);
+		gtk_box_pack_start (GTK_BOX (box), make_shell_wc_btn ("close", "window-close-symbolic", G_CALLBACK (on_shell_wc_close), shell), FALSE, FALSE, 0);
+	}
+	gtk_widget_show_all (box);
+}
+
+static void
+sync_shell_window_controls (RBShell *shell)
+{
+	gboolean right;
+	gboolean sidebar_vis;
+
+	if (shell == NULL || shell->priv->sidebar_wc_box == NULL)
+		return;
+
+	right = neon_theme_is_buttons_right ();
+	sidebar_vis = gtk_widget_get_visible (GTK_WIDGET (shell->priv->sidebar_container));
+
+	if (right) {
+		gtk_widget_hide (shell->priv->sidebar_wc_box);
+		gtk_widget_show (shell->priv->sidebar_brand_label);
+		gtk_widget_hide (shell->priv->content_wc_left_box);
+		populate_shell_wc_box (shell->priv->content_wc_right_box, FALSE, shell);
+		gtk_widget_show (shell->priv->content_wc_right_box);
+	} else {
+		gtk_widget_hide (shell->priv->content_wc_right_box);
+		gtk_widget_hide (shell->priv->sidebar_brand_label);
+		if (sidebar_vis) {
+			populate_shell_wc_box (shell->priv->sidebar_wc_box, TRUE, shell);
+			gtk_widget_show (shell->priv->sidebar_wc_box);
+			gtk_widget_hide (shell->priv->content_wc_left_box);
+		} else {
+			gtk_widget_hide (shell->priv->sidebar_wc_box);
+			populate_shell_wc_box (shell->priv->content_wc_left_box, TRUE, shell);
+			gtk_widget_show (shell->priv->content_wc_left_box);
+		}
+	}
+
+	if (shell->priv->now_playing != NULL)
+		neon_nowplaying_refresh_chrome (shell->priv->now_playing);
+}
+
+static void
+on_shell_theme_changed (gpointer user_data)
+{
+	RBShell *shell = RB_SHELL (user_data);
+	sync_shell_window_controls (shell);
+}
+
+static void
+on_sidebar_visibility_changed (GObject *obj, GParamSpec *pspec, RBShell *shell)
+{
+	sync_shell_window_controls (shell);
+}
+
+static void
+rb_shell_open_now_playing (RBShell *shell, gboolean show_lyrics)
+{
+	if (shell->priv->now_playing == NULL || shell->priv->root_stack == NULL)
+		return;
+	shell->priv->in_now_playing = TRUE;
+	neon_nowplaying_set_active (shell->priv->now_playing, TRUE, show_lyrics);
+	gtk_stack_set_visible_child_name (GTK_STACK (shell->priv->root_stack), "now-playing");
+}
+
+static void
+rb_shell_close_now_playing (RBShell *shell)
+{
+	if (shell->priv->now_playing == NULL || shell->priv->root_stack == NULL)
+		return;
+	shell->priv->in_now_playing = FALSE;
+	neon_nowplaying_set_active (shell->priv->now_playing, FALSE, FALSE);
+	gtk_stack_set_visible_child_name (GTK_STACK (shell->priv->root_stack), "library");
+}
+
+static void
+on_playerbar_open_np (gboolean show_lyrics, gpointer user_data)
+{
+	RBShell *shell = RB_SHELL (user_data);
+	rb_shell_open_now_playing (shell, show_lyrics);
+}
+
+static void
+open_nowplaying_lyrics_action_cb (GSimpleAction *action, GVariant *parameter, gpointer user_data)
+{
+	RBShell *shell = RB_SHELL (user_data);
+	if (!shell->priv->in_now_playing)
+		rb_shell_open_now_playing (shell, TRUE);
+	else
+		rb_shell_close_now_playing (shell);
+}
+
+static void
+on_nowplaying_close (gpointer user_data)
+{
+	RBShell *shell = RB_SHELL (user_data);
+	rb_shell_close_now_playing (shell);
+}
+
 static void
 construct_load_ui (RBShell *shell)
 {
 	GApplication *app = g_application_get_default ();
-	GtkWidget *headerbar;
+	GtkWidget *titlebar_stub;
+	GtkWidget *sidebar_top_drag;
+	GtkWidget *sidebar_top_box;
+	GtkWidget *content_top_drag;
+	GtkWidget *content_top_box;
 	GtkWidget *sidebar_btn;
-	GtkWidget *transport_box;
-	GtkWidget *prev_btn;
-	GtkWidget *play_btn;
-	GtkWidget *next_btn;
-	GtkWidget *playorder_box;
-	GtkWidget *shuffle_btn;
-	GtkWidget *repeat_btn;
-	GtkWidget *hud_box;
+	GtkWidget *import_btn;
 	GtkWidget *menu_button;
-	GtkWidget *queue_btn;
-	GtkWidget *vol_btn;
 	GtkWidget *image;
+	GtkWidget *vbox2;
 	GMenuModel *model;
 
 	rb_debug ("shell: loading ui");
 	rb_profile_start ("loading ui");
 
-	headerbar = gtk_header_bar_new ();
-	gtk_header_bar_set_show_close_button (GTK_HEADER_BAR (headerbar), TRUE);
-	gtk_style_context_add_class (gtk_widget_get_style_context (headerbar), "titlebar");
-	gtk_style_context_add_class (gtk_widget_get_style_context (headerbar), "neon-music-headerbar");
-	gtk_window_set_titlebar (GTK_WINDOW (shell->priv->window), headerbar);
+	/* Zero-height CSD titlebar stub: preserves Wayland CSD corners, shadows,
+	 * and edge resizing while eliminating any legacy heavy top bar. */
+	titlebar_stub = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+	gtk_widget_set_size_request (titlebar_stub, -1, 0);
+	gtk_style_context_add_class (gtk_widget_get_style_context (titlebar_stub), "neon-zero-titlebar");
+	gtk_window_set_titlebar (GTK_WINDOW (shell->priv->window), titlebar_stub);
+	gtk_widget_show (titlebar_stub);
 
-	/* Left pack: sidebar toggle, transport cluster, shuffle/repeat */
+	/* 1. Integrated top drag strip inside the frosted sidebar */
+	sidebar_top_drag = gtk_event_box_new ();
+	gtk_event_box_set_visible_window (GTK_EVENT_BOX (sidebar_top_drag), FALSE);
+	gtk_widget_add_events (sidebar_top_drag, GDK_BUTTON_PRESS_MASK);
+	g_signal_connect (sidebar_top_drag, "button-press-event", G_CALLBACK (on_shell_drag_press), shell);
+
+	sidebar_top_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 8);
+	gtk_style_context_add_class (gtk_widget_get_style_context (sidebar_top_box), "neon-sidebar-top");
+	gtk_container_add (GTK_CONTAINER (sidebar_top_drag), sidebar_top_box);
+
+	shell->priv->sidebar_wc_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 7);
+	gtk_widget_set_valign (shell->priv->sidebar_wc_box, GTK_ALIGN_CENTER);
+	gtk_box_pack_start (GTK_BOX (sidebar_top_box), shell->priv->sidebar_wc_box, FALSE, FALSE, 0);
+
+	shell->priv->sidebar_brand_label = gtk_label_new (_("Music"));
+	gtk_label_set_xalign (GTK_LABEL (shell->priv->sidebar_brand_label), 0.0f);
+	gtk_style_context_add_class (gtk_widget_get_style_context (shell->priv->sidebar_brand_label), "neon-sidebar-brand");
+	gtk_box_pack_start (GTK_BOX (sidebar_top_box), shell->priv->sidebar_brand_label, FALSE, FALSE, 0);
+
+	gtk_box_pack_start (shell->priv->sidebar_container, sidebar_top_drag, FALSE, FALSE, 0);
+	gtk_box_reorder_child (shell->priv->sidebar_container, sidebar_top_drag, 0);
+	gtk_widget_show_all (sidebar_top_drag);
+	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (shell->priv->sidebar_container)), "neon-sidebar");
+
+	/* 2. Seamless transparent top drag strip above the main content canvas */
+	vbox2 = gtk_paned_get_child1 (GTK_PANED (shell->priv->right_paned));
+
+	content_top_drag = gtk_event_box_new ();
+	gtk_event_box_set_visible_window (GTK_EVENT_BOX (content_top_drag), FALSE);
+	gtk_widget_add_events (content_top_drag, GDK_BUTTON_PRESS_MASK);
+	g_signal_connect (content_top_drag, "button-press-event", G_CALLBACK (on_shell_drag_press), shell);
+
+	content_top_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+	gtk_style_context_add_class (gtk_widget_get_style_context (content_top_box), "neon-content-top");
+	gtk_container_add (GTK_CONTAINER (content_top_drag), content_top_box);
+
+	shell->priv->content_wc_left_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 7);
+	gtk_widget_set_valign (shell->priv->content_wc_left_box, GTK_ALIGN_CENTER);
+	gtk_box_pack_start (GTK_BOX (content_top_box), shell->priv->content_wc_left_box, FALSE, FALSE, 0);
+
 	sidebar_btn = make_header_icon_button ("sidebar-show-symbolic",
 					       _("Toggle Sidebar (F9)"),
 					       "win.display-page-tree-visible",
 					       TRUE);
-	gtk_header_bar_pack_start (GTK_HEADER_BAR (headerbar), sidebar_btn);
+	gtk_box_pack_start (GTK_BOX (content_top_box), sidebar_btn, FALSE, FALSE, 0);
 
-	transport_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 2);
-	gtk_style_context_add_class (gtk_widget_get_style_context (transport_box), "neon-transport-cluster");
-	gtk_widget_set_valign (transport_box, GTK_ALIGN_CENTER);
+	/* Right cluster: minimal Import button, quiet ... menu, and window controls */
+	shell->priv->content_wc_right_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 7);
+	gtk_widget_set_valign (shell->priv->content_wc_right_box, GTK_ALIGN_CENTER);
+	gtk_box_pack_end (GTK_BOX (content_top_box), shell->priv->content_wc_right_box, FALSE, FALSE, 0);
 
-	prev_btn = make_header_icon_button ("media-skip-backward-symbolic",
-					    _("Previous Track"),
-					    "app.play-previous",
-					    FALSE);
-	play_btn = make_header_icon_button ("media-playback-start-symbolic",
-					    _("Start playback"),
-					    "app.play",
-					    FALSE);
-	gtk_style_context_add_class (gtk_widget_get_style_context (play_btn), "neon-play-btn");
-	next_btn = make_header_icon_button ("media-skip-forward-symbolic",
-					    _("Next Track"),
-					    "app.play-next",
-					    FALSE);
-	shell->priv->play_button = play_btn;
-
-	gtk_box_pack_start (GTK_BOX (transport_box), prev_btn, FALSE, FALSE, 0);
-	gtk_box_pack_start (GTK_BOX (transport_box), play_btn, FALSE, FALSE, 0);
-	gtk_box_pack_start (GTK_BOX (transport_box), next_btn, FALSE, FALSE, 0);
-	gtk_header_bar_pack_start (GTK_HEADER_BAR (headerbar), transport_box);
-
-	playorder_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 2);
-	gtk_style_context_add_class (gtk_widget_get_style_context (playorder_box), "neon-playorder-cluster");
-	gtk_widget_set_valign (playorder_box, GTK_ALIGN_CENTER);
-
-	shuffle_btn = make_header_icon_button ("media-playlist-shuffle-symbolic",
-					       _("Shuffle"),
-					       "app.play-shuffle",
-					       TRUE);
-	gtk_actionable_set_action_target_value (GTK_ACTIONABLE (shuffle_btn),
-						g_variant_new_boolean (TRUE));
-	gtk_style_context_add_class (gtk_widget_get_style_context (shuffle_btn), "neon-mode-btn");
-
-	repeat_btn = make_header_icon_button ("media-playlist-repeat-symbolic",
-					      _("Repeat"),
-					      "app.play-repeat",
-					      TRUE);
-	gtk_actionable_set_action_target_value (GTK_ACTIONABLE (repeat_btn),
-						g_variant_new_boolean (TRUE));
-	gtk_style_context_add_class (gtk_widget_get_style_context (repeat_btn), "neon-mode-btn");
-
-	gtk_box_pack_start (GTK_BOX (playorder_box), shuffle_btn, FALSE, FALSE, 0);
-	gtk_box_pack_start (GTK_BOX (playorder_box), repeat_btn, FALSE, FALSE, 0);
-	gtk_header_bar_pack_start (GTK_HEADER_BAR (headerbar), playorder_box);
-
-	/* Center: frosted Now Playing HUD pill wrapping RBHeader */
-	hud_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-	gtk_style_context_add_class (gtk_widget_get_style_context (hud_box), "neon-nowplaying-hud");
-	gtk_widget_set_valign (hud_box, GTK_ALIGN_CENTER);
-	gtk_widget_set_hexpand (hud_box, TRUE);
-	gtk_container_add (GTK_CONTAINER (hud_box), GTK_WIDGET (shell->priv->header));
-	gtk_header_bar_set_custom_title (GTK_HEADER_BAR (headerbar), hud_box);
-
-	/* Right pack (right-to-left): app menu, play queue sidebar toggle, volume */
 	menu_button = gtk_menu_button_new ();
 	model = rb_application_get_shared_menu (RB_APPLICATION (app), "app-menu");
 	gtk_menu_button_set_menu_model (GTK_MENU_BUTTON (menu_button), model);
 	gtk_button_set_focus_on_click (GTK_BUTTON (menu_button), FALSE);
+	gtk_style_context_add_class (gtk_widget_get_style_context (menu_button), "neon-chrome-icon-btn");
 	gtk_style_context_add_class (gtk_widget_get_style_context (menu_button), "neon-header-menu-btn");
 	gtk_widget_set_valign (menu_button, GTK_ALIGN_CENTER);
+	gtk_widget_set_tooltip_text (menu_button, _("Menu (F10)"));
 
 	gtk_widget_add_accelerator (menu_button,
 				    "activate",
@@ -847,25 +1030,46 @@ construct_load_ui (RBShell *shell)
 				    GTK_ACCEL_VISIBLE);
 	rb_application_set_menu_accelerators (shell->priv->application, model, TRUE);
 
-	image = gtk_image_new_from_icon_name ("open-menu-symbolic", GTK_ICON_SIZE_SMALL_TOOLBAR);
+	image = gtk_image_new_from_icon_name ("view-more-horizontal-symbolic", GTK_ICON_SIZE_MENU);
 	gtk_container_add (GTK_CONTAINER (menu_button), image);
 	shell->priv->menu_button = menu_button;
-	gtk_header_bar_pack_end (GTK_HEADER_BAR (headerbar), menu_button);
+	gtk_box_pack_end (GTK_BOX (content_top_box), menu_button, FALSE, FALSE, 0);
 
-	queue_btn = make_header_icon_button ("view-list-symbolic",
-					     _("Play Queue Sidebar (Ctrl+K)"),
-					     "win.queue-as-sidebar",
-					     TRUE);
-	gtk_header_bar_pack_end (GTK_HEADER_BAR (headerbar), queue_btn);
+	import_btn = make_header_icon_button ("list-add-symbolic",
+					      _("Import Music Folder"),
+					      "app.library-import",
+					      FALSE);
+	gtk_box_pack_end (GTK_BOX (content_top_box), import_btn, FALSE, FALSE, 0);
 
-	vol_btn = rb_header_detach_volume_button (shell->priv->header);
-	if (vol_btn != NULL) {
-		gtk_button_set_focus_on_click (GTK_BUTTON (vol_btn), FALSE);
-		gtk_header_bar_pack_end (GTK_HEADER_BAR (headerbar), vol_btn);
-		g_object_unref (vol_btn);
-	}
+	gtk_box_pack_start (GTK_BOX (vbox2), content_top_drag, FALSE, FALSE, 0);
+	gtk_box_reorder_child (GTK_BOX (vbox2), content_top_drag, 0);
+	gtk_widget_show_all (content_top_drag);
 
-	gtk_widget_show_all (headerbar);
+	/* 3. Floating Apple Music Bottom Mini-Player Bar */
+	shell->priv->player_bar = neon_playerbar_new (shell->priv->player_shell,
+						      shell->priv->db,
+						      on_playerbar_open_np,
+						      shell);
+	gtk_box_pack_end (GTK_BOX (vbox2),
+			  neon_playerbar_get_widget (shell->priv->player_bar),
+			  FALSE, FALSE, 0);
+
+	/* 4. Full-Window Apple Music Now Playing & Synced Lyrics View */
+	shell->priv->now_playing = neon_nowplaying_new (shell->priv->player_shell,
+							shell->priv->db,
+							GTK_WINDOW (shell->priv->window),
+							on_nowplaying_close,
+							shell);
+	gtk_stack_add_named (GTK_STACK (shell->priv->root_stack),
+			     neon_nowplaying_get_widget (shell->priv->now_playing),
+			     "now-playing");
+
+	shell->priv->play_button = NULL;
+
+	g_signal_connect (shell->priv->sidebar_container, "notify::visible",
+			  G_CALLBACK (on_sidebar_visibility_changed), shell);
+	neon_theme_add_change_listener (on_shell_theme_changed, shell);
+	sync_shell_window_controls (shell);
 
 	rb_application_add_accelerator (RB_APPLICATION (app), "<Primary>q", "app.quit", NULL);
 
@@ -1766,6 +1970,16 @@ rb_shell_finalize (GObject *object)
 	g_free (shell->priv->playlists_file);
 
 	rb_debug ("destroying window");
+	neon_theme_remove_change_listener (on_shell_theme_changed, shell);
+	if (shell->priv->now_playing != NULL) {
+		neon_nowplaying_destroy (shell->priv->now_playing);
+		shell->priv->now_playing = NULL;
+	}
+	if (shell->priv->player_bar != NULL) {
+		neon_playerbar_destroy (shell->priv->player_bar);
+		shell->priv->player_bar = NULL;
+	}
+	g_clear_object (&shell->priv->header);
 	gtk_widget_destroy (shell->priv->window);
 
 	g_list_free (shell->priv->sources);
@@ -1861,6 +2075,10 @@ rb_shell_constructed (GObject *object)
 
 	action = G_ACTION (g_simple_action_new ("jump-to-playing", NULL));
 	g_signal_connect (action, "activate", G_CALLBACK (jump_to_playing_action_cb), shell);
+	g_action_map_add_action (G_ACTION_MAP (shell->priv->window), action);
+
+	action = G_ACTION (g_simple_action_new ("now-playing-lyrics", NULL));
+	g_signal_connect (action, "activate", G_CALLBACK (open_nowplaying_lyrics_action_cb), shell);
 	g_action_map_add_action (G_ACTION_MAP (shell->priv->window), action);
 
 	gtk_application_set_accels_for_action (GTK_APPLICATION (app), "win.jump-to-playing", jump_accels);
@@ -2086,6 +2304,30 @@ rb_shell_key_press_event_cb (GtkWidget *win,
 {
 	GtkWindow *window = GTK_WINDOW (win);
 	gboolean handled = FALSE;
+
+	if (event->keyval == GDK_KEY_Escape && shell->priv->in_now_playing) {
+		rb_shell_close_now_playing (shell);
+		return TRUE;
+	}
+	if ((event->state & GDK_CONTROL_MASK) && !(event->state & GDK_MOD1_MASK)) {
+		if (event->keyval == GDK_KEY_l || event->keyval == GDK_KEY_L) {
+			if (!shell->priv->in_now_playing) {
+				rb_shell_open_now_playing (shell, TRUE);
+			} else if (!neon_nowplaying_is_lyrics_visible (shell->priv->now_playing)) {
+				neon_nowplaying_toggle_lyrics (shell->priv->now_playing);
+			} else {
+				rb_shell_close_now_playing (shell);
+			}
+			return TRUE;
+		}
+		if ((event->state & GDK_SHIFT_MASK) && (event->keyval == GDK_KEY_N || event->keyval == GDK_KEY_n)) {
+			if (shell->priv->in_now_playing)
+				rb_shell_close_now_playing (shell);
+			else
+				rb_shell_open_now_playing (shell, TRUE);
+			return TRUE;
+		}
+	}
 
 #ifdef HAVE_MMKEYS
 	switch (event->keyval) {
@@ -2447,6 +2689,9 @@ rb_shell_playing_changed_cb (RBShellPlayer *player, gboolean playing, RBShell *s
 	const char *tooltip;
 	const char *icon_name;
 	GtkWidget *image;
+
+	if (shell->priv->play_button == NULL)
+		return;
 
 	image = gtk_button_get_image (GTK_BUTTON (shell->priv->play_button));
 	if (playing) {

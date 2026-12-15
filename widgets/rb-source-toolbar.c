@@ -39,6 +39,7 @@ struct _RBSourceToolbarPrivate
 {
 	GtkAccelGroup *accel_group;
 	RBDisplayPage *page;
+	GtkWidget *title_label;
 	RBSearchEntry *search_entry;
 	GtkWidget *search_popup;
 	GtkWidget *button_bar;
@@ -74,10 +75,30 @@ enum
 };
 
 static void
+sync_page_title (RBSourceToolbar *toolbar)
+{
+	g_autofree char *name = NULL;
+
+	if (toolbar->priv->title_label == NULL || toolbar->priv->page == NULL)
+		return;
+
+	g_object_get (toolbar->priv->page, "name", &name, NULL);
+	if (name != NULL && *name != '\0')
+		gtk_label_set_text (GTK_LABEL (toolbar->priv->title_label), name);
+}
+
+static void
+page_name_notify_cb (GObject *object, GParamSpec *pspec, RBSourceToolbar *toolbar)
+{
+	sync_page_title (toolbar);
+}
+
+static void
 source_selected_cb (GObject *object, GParamSpec *pspec, RBSourceToolbar *toolbar)
 {
 	gboolean selected;
 
+	sync_page_title (toolbar);
 	g_object_get (object, "selected", &selected, NULL);
 
 	if (selected) {
@@ -162,26 +183,38 @@ static void
 impl_constructed (GObject *object)
 {
 	RBSourceToolbar *toolbar;
-	GtkWidget *blank;
+	GtkWidget *title_label;
 	GMenuModel *toolbar_menu;
 
 	RB_CHAIN_GOBJECT_METHOD (rb_source_toolbar_parent_class, constructed, object);
 
 	toolbar = RB_SOURCE_TOOLBAR (object);
 
+	/* Minimalist macOS-style page title on the left */
+	title_label = gtk_label_new ("");
+	gtk_label_set_xalign (GTK_LABEL (title_label), 0.0f);
+	gtk_label_set_ellipsize (GTK_LABEL (title_label), PANGO_ELLIPSIZE_END);
+	gtk_widget_set_hexpand (title_label, TRUE);
+	gtk_widget_set_valign (title_label, GTK_ALIGN_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (title_label), "neon-source-title");
+	toolbar->priv->title_label = title_label;
+	g_signal_connect_object (toolbar->priv->page, "notify::name",
+				 G_CALLBACK (page_name_notify_cb), toolbar, 0);
+	sync_page_title (toolbar);
+	gtk_widget_show (title_label);
+	gtk_grid_attach (GTK_GRID (toolbar), title_label, 0, 0, 1, 1);
+
 	g_object_get (toolbar->priv->page,
 		      "toolbar-menu", &toolbar_menu,
 		      NULL);
 	if (toolbar_menu != NULL) {
 		toolbar->priv->button_bar = rb_button_bar_new (toolbar_menu, G_OBJECT (toolbar->priv->page));
+		gtk_widget_set_hexpand (toolbar->priv->button_bar, FALSE);
+		gtk_widget_set_halign (toolbar->priv->button_bar, GTK_ALIGN_END);
+		gtk_widget_set_valign (toolbar->priv->button_bar, GTK_ALIGN_CENTER);
 		gtk_widget_show_all (toolbar->priv->button_bar);
-		gtk_grid_attach (GTK_GRID (toolbar), toolbar->priv->button_bar, 0, 0, 2 ,1);
+		gtk_grid_attach (GTK_GRID (toolbar), toolbar->priv->button_bar, 1, 0, 1, 1);
 		g_object_unref (toolbar_menu);
-	} else {
-		blank = gtk_toolbar_new ();
-		gtk_widget_set_hexpand (blank, TRUE);
-		gtk_toolbar_set_style (GTK_TOOLBAR (blank), GTK_TOOLBAR_TEXT);
-		gtk_grid_attach (GTK_GRID (toolbar), blank, 0, 0, 2 ,1);
 	}
 
 	/* search entry gets created later if required */
@@ -290,12 +323,12 @@ rb_source_toolbar_new (RBDisplayPage *page, GtkAccelGroup *accel_group)
 	object = g_object_new (RB_TYPE_SOURCE_TOOLBAR,
 			       "page", page,
 			       "accel-group", accel_group,
-			       "column-spacing", 6,
-			       "column-homogeneous", TRUE,
-			       "row-spacing", 6,
-			       "row-homogeneous", TRUE,
-			       "margin-start", 6,
-			       "margin-end", 6,
+			       "column-spacing", 10,
+			       "column-homogeneous", FALSE,
+			       "row-spacing", 0,
+			       "row-homogeneous", FALSE,
+			       "margin-start", 0,
+			       "margin-end", 0,
 			       NULL);
 	return RB_SOURCE_TOOLBAR (object);
 }
@@ -327,6 +360,10 @@ add_search_entry (RBSourceToolbar *toolbar, gboolean menu)
 	g_assert (toolbar->priv->search_entry == NULL);
 
 	toolbar->priv->search_entry = rb_search_entry_new (menu);
+	gtk_widget_set_size_request (GTK_WIDGET (toolbar->priv->search_entry), 210, -1);
+	gtk_widget_set_hexpand (GTK_WIDGET (toolbar->priv->search_entry), FALSE);
+	gtk_widget_set_halign (GTK_WIDGET (toolbar->priv->search_entry), GTK_ALIGN_END);
+	gtk_widget_set_valign (GTK_WIDGET (toolbar->priv->search_entry), GTK_ALIGN_CENTER);
 	gtk_grid_attach (GTK_GRID (toolbar), GTK_WIDGET (toolbar->priv->search_entry), 2, 0, 1, 1);
 
 	g_signal_connect (toolbar->priv->search_entry, "search", G_CALLBACK (search_cb), toolbar);

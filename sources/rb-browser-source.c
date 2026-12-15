@@ -311,7 +311,7 @@ rb_browser_source_constructed (GObject *object)
 	g_action_map_add_action (G_ACTION_MAP (g_application_get_default ()), source->priv->search_action);
 
 	/* ensure search instances exist */
-	rb_source_search_basic_register (RHYTHMDB_PROP_SEARCH_MATCH, "search-match", _("Search all fields"));
+	rb_source_search_basic_register (RHYTHMDB_PROP_SEARCH_MATCH, "search-match", _("Search"));
 	rb_source_search_basic_register (RHYTHMDB_PROP_ARTIST_FOLDED, "artist", _("Search artists"));
 	rb_source_search_basic_register (RHYTHMDB_PROP_COMPOSER_FOLDED, "composer", _("Search composers"));
 	rb_source_search_basic_register (RHYTHMDB_PROP_ALBUM_FOLDED, "album", _("Search albums"));
@@ -329,7 +329,7 @@ rb_browser_source_constructed (GObject *object)
 	source->priv->search_popup = g_menu_new ();
 	g_menu_append_section (source->priv->search_popup, NULL, G_MENU_MODEL (section));
 
-	source->priv->default_search = rb_source_search_basic_new (RHYTHMDB_PROP_SEARCH_MATCH, _("Search all fields"));
+	source->priv->default_search = rb_source_search_basic_new (RHYTHMDB_PROP_SEARCH_MATCH, _("Search"));
 
 	paned = gtk_paned_new (GTK_ORIENTATION_VERTICAL);
 
@@ -400,8 +400,8 @@ rb_browser_source_constructed (GObject *object)
 
 	content = gtk_grid_new ();
 	gtk_grid_set_column_spacing (GTK_GRID (content), 6);
-	gtk_grid_set_row_spacing (GTK_GRID (content), 6);
-	gtk_widget_set_margin_top (content, 6);
+	gtk_grid_set_row_spacing (GTK_GRID (content), 0);
+	gtk_widget_set_margin_top (content, 0);
 	gtk_grid_attach (GTK_GRID (content), GTK_WIDGET (source->priv->toolbar), 0, 0, 1, 1);
 	gtk_widget_set_vexpand (paned, TRUE);
 	gtk_widget_set_hexpand (paned, TRUE);

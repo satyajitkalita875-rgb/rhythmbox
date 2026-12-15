@@ -7,7 +7,7 @@
       <description>The title of the column to sort on, and the order to sort in (true for ascending, false for descending)</description>
     </key>
     <key name="show-browser" type="b">
-      <default>true</default>
+      <default>false</default>
       <summary>Show browser in library</summary>
       <description>Show the artist and album browser in the library.</description>
     </key>
@@ -51,7 +51,7 @@
       </description>
     </key>
     <key name="size" type="(ii)">
-      <default>(1080,700)</default>
+      <default>(1120,720)</default>
       <summary>The size of the main window</summary>
       <description>The size of the main window, if not maximized. (0,0) indicates no specific size.</description>
     </key>
@@ -71,7 +71,7 @@
       <description>Height of the display page tree when the play queue is shown as a sidebar.</description>
     </key>
     <key name="paned-position" type="i">
-      <default>220</default>
+      <default>216</default>
       <summary>Position of main window pane</summary>
       <description>Position of main window pane.</description>
     </key>
@@ -137,7 +137,7 @@
       <description>Views to show in the library browser.</description>
     </key>
     <key name="visible-columns" type="as">
-      <default>['track-number','artist','album','genre','duration','post-time']</default>
+      <default>['artist','album','duration']</default>
       <summary>List of visible columns.</summary>
       <description>The list of columns that will be shown. If a given source doesn't support a particular column, it won't be displayed.</description>
     </key>

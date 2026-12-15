@@ -800,6 +800,12 @@ impl_finalize (GObject *object)
 }
 
 static void
+sync_btn_visibility_on_sensitive (GObject *btn, GParamSpec *pspec, gpointer user_data)
+{
+	gtk_widget_set_visible (GTK_WIDGET (btn), gtk_widget_get_sensitive (GTK_WIDGET (btn)));
+}
+
+static void
 impl_constructed (GObject *object)
 {
 	RBDisplayPageTree *display_page_tree;
@@ -928,7 +934,7 @@ impl_constructed (GObject *object)
 
 	/* Set up the pixbuf column */
 	renderer = gtk_cell_renderer_pixbuf_new ();
-	g_object_set (renderer, "xpad", 4, "ypad", 5, NULL);
+	g_object_set (renderer, "xpad", 6, "ypad", 7, NULL);
 	gtk_tree_view_column_pack_start (display_page_tree->priv->main_column, renderer, FALSE);
 	gtk_tree_view_column_set_cell_data_func (display_page_tree->priv->main_column,
 						 renderer,
@@ -941,7 +947,7 @@ impl_constructed (GObject *object)
 
 	/* Set up the name column */
 	renderer = gtk_cell_renderer_text_new ();
-	g_object_set (renderer, "ellipsize", PANGO_ELLIPSIZE_END, "xpad", 4, "ypad", 5, NULL);
+	g_object_set (renderer, "ellipsize", PANGO_ELLIPSIZE_END, "xpad", 6, "ypad", 7, NULL);
 	gtk_tree_view_column_pack_start (display_page_tree->priv->main_column, renderer, TRUE);
 	gtk_tree_view_column_set_cell_data_func (display_page_tree->priv->main_column,
 						 renderer,
@@ -991,11 +997,19 @@ impl_constructed (GObject *object)
 	gtk_toolbar_insert (GTK_TOOLBAR (display_page_tree->priv->toolbar), tool_item, -1);
 
 	display_page_tree->priv->add_menubutton = gtk_menu_button_new ();
-	icon = g_themed_icon_new_with_default_fallbacks ("list-add-symbolic");
-	image = gtk_image_new_from_gicon (icon, GTK_ICON_SIZE_MENU);
-	gtk_button_set_image (GTK_BUTTON (display_page_tree->priv->add_menubutton), image);
-	gtk_box_pack_start (GTK_BOX (box), display_page_tree->priv->add_menubutton, FALSE, FALSE, 0);
-	g_object_unref (icon);
+	{
+		GtkWidget *add_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+		GtkWidget *add_lbl = gtk_label_new (_("New Playlist"));
+		icon = g_themed_icon_new_with_default_fallbacks ("list-add-symbolic");
+		image = gtk_image_new_from_gicon (icon, GTK_ICON_SIZE_MENU);
+		gtk_box_pack_start (GTK_BOX (add_box), image, FALSE, FALSE, 0);
+		gtk_box_pack_start (GTK_BOX (add_box), add_lbl, FALSE, FALSE, 0);
+		gtk_container_add (GTK_CONTAINER (display_page_tree->priv->add_menubutton), add_box);
+		gtk_button_set_focus_on_click (GTK_BUTTON (display_page_tree->priv->add_menubutton), FALSE);
+		gtk_style_context_add_class (gtk_widget_get_style_context (display_page_tree->priv->add_menubutton), "neon-new-playlist-btn");
+		gtk_box_pack_start (GTK_BOX (box), display_page_tree->priv->add_menubutton, FALSE, FALSE, 0);
+		g_object_unref (icon);
+	}
 
 	g_object_get (display_page_tree->priv->shell, "accel-group", &accel_group, NULL);
 	gtk_widget_add_accelerator (display_page_tree->priv->add_menubutton,
@@ -1016,20 +1030,28 @@ impl_constructed (GObject *object)
 	icon = g_themed_icon_new_with_default_fallbacks ("list-remove-symbolic");
 	image = gtk_image_new_from_gicon (icon, GTK_ICON_SIZE_MENU);
 	gtk_button_set_image (GTK_BUTTON (button), image);
+	gtk_button_set_focus_on_click (GTK_BUTTON (button), FALSE);
+	gtk_widget_set_no_show_all (button, TRUE);
 	gtk_box_pack_start (GTK_BOX (box), button, FALSE, FALSE, 0);
 	g_object_unref (icon);
 
 	gtk_actionable_set_action_name (GTK_ACTIONABLE (button), "app.display-page-remove");
+	g_signal_connect (button, "notify::sensitive", G_CALLBACK (sync_btn_visibility_on_sensitive), NULL);
+	gtk_widget_set_visible (button, FALSE);
 
 	/* maybe this should be a column in the tree instead.. */
 	button = gtk_button_new ();
 	icon = g_themed_icon_new_with_default_fallbacks ("media-eject-symbolic");
 	image = gtk_image_new_from_gicon (icon, GTK_ICON_SIZE_MENU);
 	gtk_button_set_image (GTK_BUTTON (button), image);
+	gtk_button_set_focus_on_click (GTK_BUTTON (button), FALSE);
+	gtk_widget_set_no_show_all (button, TRUE);
 	gtk_box_pack_start (GTK_BOX (box), button, FALSE, FALSE, 0);
 	g_object_unref (icon);
-	
+
 	gtk_actionable_set_action_name (GTK_ACTIONABLE (button), "app.display-page-eject");
+	g_signal_connect (button, "notify::sensitive", G_CALLBACK (sync_btn_visibility_on_sensitive), NULL);
+	gtk_widget_set_visible (button, FALSE);
 
 	display_page_tree->priv->selection = gtk_tree_view_get_selection (GTK_TREE_VIEW (display_page_tree->priv->treeview));
 	g_signal_connect_object (display_page_tree->priv->selection,

@@ -250,7 +250,7 @@ rb_auto_playlist_source_constructed (GObject *object)
 	g_action_change_state (priv->search_action, g_variant_new_string ("search-match"));
 	g_action_map_add_action (G_ACTION_MAP (g_application_get_default ()), priv->search_action);
 
-	rb_source_search_basic_register (RHYTHMDB_PROP_SEARCH_MATCH, "search-match", _("Search all fields"));
+	rb_source_search_basic_register (RHYTHMDB_PROP_SEARCH_MATCH, "search-match", _("Search"));
 	rb_source_search_basic_register (RHYTHMDB_PROP_ARTIST_FOLDED, "artist", _("Search artists"));
 	rb_source_search_basic_register (RHYTHMDB_PROP_COMPOSER_FOLDED, "composer", _("Search composers"));
 	rb_source_search_basic_register (RHYTHMDB_PROP_ALBUM_FOLDED, "album", _("Search albums"));

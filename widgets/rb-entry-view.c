@@ -1700,8 +1700,8 @@ rb_entry_view_append_column (RBEntryView *view,
 					 view, 0);
 		g_object_set (renderer,
 			      "single-paragraph-mode", TRUE,
-			      "ypad", 6,
-			      "xpad", 8,
+			      "ypad", 9,
+			      "xpad", 12,
 			      NULL);
 	} else {
 		g_free (cell_data);
