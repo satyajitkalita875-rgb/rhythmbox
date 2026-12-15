@@ -230,12 +230,12 @@ about_action_cb (GSimpleAction *action, GVariant *parameters, gpointer user_data
 	gtk_style_context_add_class (gtk_widget_get_style_context (win), "neon-about-window");
 	g_signal_connect (win, "key-press-event", G_CALLBACK (about_key_press_cb), NULL);
 
-	/* Zero-height CSD stub so the About card matches NEON Music's frameless macOS chrome */
+	/* Hidden zero-height CSD stub so the About card has zero top seam */
 	stub = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
 	gtk_widget_set_size_request (stub, -1, 0);
 	gtk_style_context_add_class (gtk_widget_get_style_context (stub), "neon-zero-titlebar");
 	gtk_window_set_titlebar (GTK_WINDOW (win), stub);
-	gtk_widget_show (stub);
+	gtk_widget_hide (stub);
 
 	vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
 	gtk_container_add (GTK_CONTAINER (win), vbox);

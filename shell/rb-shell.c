@@ -966,13 +966,14 @@ construct_load_ui (RBShell *shell)
 	rb_debug ("shell: loading ui");
 	rb_profile_start ("loading ui");
 
-	/* Zero-height CSD titlebar stub: preserves Wayland CSD corners, shadows,
-	 * and edge resizing while eliminating any legacy heavy top bar. */
+	/* Hidden zero-height CSD titlebar stub: keeps Wayland CSD active (no
+	 * compositor SSD bar, full edge resizing) while allocating 0px at y=0
+	 * so no 1px Adwaita titlebar seam appears along the rounded top edge. */
 	titlebar_stub = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
 	gtk_widget_set_size_request (titlebar_stub, -1, 0);
 	gtk_style_context_add_class (gtk_widget_get_style_context (titlebar_stub), "neon-zero-titlebar");
 	gtk_window_set_titlebar (GTK_WINDOW (shell->priv->window), titlebar_stub);
-	gtk_widget_show (titlebar_stub);
+	gtk_widget_hide (titlebar_stub);
 
 	/* 1. Integrated top drag strip inside the frosted sidebar */
 	sidebar_top_drag = gtk_event_box_new ();

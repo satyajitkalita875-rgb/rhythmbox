@@ -511,7 +511,8 @@ build_neon_music_css (const NeonConfig *cfg, gboolean light)
 
 	/* 2. Window Frame, Clean CSD Corners & Global Font Reset */
 	g_string_append_printf (css,
-		"decoration {\n"
+		"decoration,\n"
+		"decoration:backdrop {\n"
 		"  border-radius: %dpx;\n"
 		"  border: none;\n"
 		"  box-shadow: none;\n"
@@ -541,12 +542,18 @@ build_neon_music_css (const NeonConfig *cfg, gboolean light)
 
 	/* 3. Frameless Zero-Height CSD Stub + Authentic macOS Traffic Lights */
 	g_string_append_printf (css,
-		".neon-zero-titlebar {\n"
+		".neon-zero-titlebar,\n"
+		"window.csd > box.titlebar.neon-zero-titlebar,\n"
+		"window.neon-music-window box.titlebar.neon-zero-titlebar:not(headerbar),\n"
+		"window.neon-about-window box.titlebar.neon-zero-titlebar:not(headerbar) {\n"
 		"  min-height: 0;\n"
 		"  min-width: 0;\n"
 		"  padding: 0;\n"
 		"  margin: 0;\n"
 		"  border: none;\n"
+		"  border-width: 0;\n"
+		"  border-bottom: none;\n"
+		"  border-color: transparent;\n"
 		"  box-shadow: none;\n"
 		"  background-color: transparent;\n"
 		"  background-image: none;\n"
