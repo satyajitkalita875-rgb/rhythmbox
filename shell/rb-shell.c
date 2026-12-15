@@ -39,6 +39,7 @@
 #include <config.h>
 
 #include <string.h>
+#include <math.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -244,7 +245,8 @@ struct _RBShellPrivate
 	GtkAccelGroup *accel_group;
 
 	GtkWidget *main_vbox;
-	GtkWidget *root_stack;
+	GtkWidget *root_overlay;
+	GtkWidget *np_scrim;
 	GtkWidget *paned;
 	GtkWidget *right_paned;
 	RBDisplayPageTree *display_page_tree;
@@ -261,6 +263,14 @@ struct _RBShellPrivate
 	NeonPlayerBar *player_bar;
 	NeonNowPlaying *now_playing;
 	gboolean in_now_playing;
+	double np_sheet_offset;
+	double np_drag_anchor;
+	guint np_sheet_tick_id;
+	gint64 np_anim_start_us;
+	gint64 np_anim_dur_us;
+	double np_anim_from;
+	double np_anim_to;
+	gboolean np_anim_closing;
 
 	GtkBox *sidebar_container;
 	GtkBox *right_sidebar_container;
@@ -513,6 +523,172 @@ construct_db (RBShell *shell)
 }
 
 static void
+stop_np_sheet_anim (RBShell *shell)
+{
+	if (shell->priv->np_sheet_tick_id != 0 && shell->priv->root_overlay != NULL) {
+		gtk_widget_remove_tick_callback (shell->priv->root_overlay,
+						 shell->priv->np_sheet_tick_id);
+		shell->priv->np_sheet_tick_id = 0;
+	}
+}
+
+static void
+apply_np_sheet_offset (RBShell *shell, double offset)
+{
+	GtkWidget *np_w;
+	int alloc_h;
+
+	if (shell->priv->root_overlay == NULL)
+		return;
+
+	alloc_h = gtk_widget_get_allocated_height (shell->priv->root_overlay);
+	if (alloc_h > 0)
+		offset = CLAMP (offset, 0.0, (double) alloc_h);
+	else
+		offset = MAX (offset, 0.0);
+
+	shell->priv->np_sheet_offset = offset;
+	if (shell->priv->now_playing != NULL) {
+		neon_nowplaying_set_sheet_rounded (shell->priv->now_playing, offset > 0.5);
+		np_w = neon_nowplaying_get_widget (shell->priv->now_playing);
+		if (np_w != NULL && gtk_widget_get_visible (np_w))
+			gtk_widget_queue_allocate (shell->priv->root_overlay);
+	}
+	if (shell->priv->np_scrim != NULL && gtk_widget_get_visible (shell->priv->np_scrim))
+		gtk_widget_queue_draw (shell->priv->np_scrim);
+}
+
+static gboolean
+np_sheet_tick_cb (GtkWidget *widget, GdkFrameClock *clock, gpointer user_data)
+{
+	RBShell *shell = RB_SHELL (user_data);
+	gint64 now = g_get_monotonic_time ();
+	double dur = (double) MAX (shell->priv->np_anim_dur_us, (gint64) 1000);
+	double t = CLAMP ((double) (now - shell->priv->np_anim_start_us) / dur, 0.0, 1.0);
+	double inv = 1.0 - t;
+	double ease = 1.0 - inv * inv * inv;
+	double cur = shell->priv->np_anim_from +
+		     (shell->priv->np_anim_to - shell->priv->np_anim_from) * ease;
+
+	apply_np_sheet_offset (shell, cur);
+
+	if (t >= 1.0) {
+		shell->priv->np_sheet_tick_id = 0;
+		if (shell->priv->np_anim_closing) {
+			GtkWidget *np_w = (shell->priv->now_playing != NULL)
+				? neon_nowplaying_get_widget (shell->priv->now_playing) : NULL;
+			shell->priv->np_anim_closing = FALSE;
+			if (shell->priv->now_playing != NULL) {
+				neon_nowplaying_set_active (shell->priv->now_playing, FALSE, FALSE);
+				neon_nowplaying_set_sheet_rounded (shell->priv->now_playing, FALSE);
+			}
+			if (np_w != NULL)
+				gtk_widget_hide (np_w);
+			if (shell->priv->np_scrim != NULL)
+				gtk_widget_hide (shell->priv->np_scrim);
+			shell->priv->np_sheet_offset = 0.0;
+		} else {
+			if (shell->priv->now_playing != NULL)
+				neon_nowplaying_set_sheet_rounded (shell->priv->now_playing, FALSE);
+		}
+		return G_SOURCE_REMOVE;
+	}
+
+	return G_SOURCE_CONTINUE;
+}
+
+static void
+start_np_sheet_anim (RBShell  *shell,
+		     double    from_offset,
+		     double    to_offset,
+		     int       duration_ms,
+		     gboolean  closing)
+{
+	stop_np_sheet_anim (shell);
+	shell->priv->np_anim_start_us = g_get_monotonic_time ();
+	shell->priv->np_anim_dur_us = (gint64) MAX (duration_ms, 1) * 1000;
+	shell->priv->np_anim_from = from_offset;
+	shell->priv->np_anim_to = to_offset;
+	shell->priv->np_anim_closing = closing;
+	apply_np_sheet_offset (shell, from_offset);
+	shell->priv->np_sheet_tick_id = gtk_widget_add_tick_callback (shell->priv->root_overlay,
+									 np_sheet_tick_cb,
+									 shell,
+									 NULL);
+}
+
+static gboolean
+on_overlay_get_child_position (GtkOverlay    *overlay,
+			       GtkWidget     *widget,
+			       GtkAllocation *allocation,
+			       gpointer       user_data)
+{
+	RBShell *shell = RB_SHELL (user_data);
+	int alloc_w = gtk_widget_get_allocated_width (GTK_WIDGET (overlay));
+	int alloc_h = gtk_widget_get_allocated_height (GTK_WIDGET (overlay));
+
+	if (alloc_w <= 1 || alloc_h <= 1)
+		return FALSE;
+
+	if (widget == shell->priv->np_scrim) {
+		allocation->x = 0;
+		allocation->y = 0;
+		allocation->width = alloc_w;
+		allocation->height = alloc_h;
+		return TRUE;
+	}
+
+	if (shell->priv->now_playing != NULL &&
+	    widget == neon_nowplaying_get_widget (shell->priv->now_playing)) {
+		allocation->x = 0;
+		allocation->y = (gint) round (CLAMP (shell->priv->np_sheet_offset, 0.0, (double) alloc_h));
+		allocation->width = alloc_w;
+		allocation->height = alloc_h;
+		return TRUE;
+	}
+
+	return FALSE;
+}
+
+static gboolean
+on_np_scrim_draw (GtkWidget *widget, cairo_t *cr, gpointer user_data)
+{
+	RBShell *shell = RB_SHELL (user_data);
+	int w = gtk_widget_get_allocated_width (widget);
+	int h = gtk_widget_get_allocated_height (widget);
+	double y = shell->priv->np_sheet_offset;
+	double open_t;
+	double shadow_top, shadow_bot;
+	cairo_pattern_t *pat;
+
+	if (w <= 1 || h <= 1 || y <= 0.5 || y >= (double) h)
+		return FALSE;
+
+	open_t = CLAMP (1.0 - (y / (double) h), 0.0, 1.0);
+
+	/* Subtle Photoshop-layer dim veil over the exposed Library region beneath */
+	cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.34 * open_t);
+	cairo_rectangle (cr, 0.0, 0.0, (double) w, MIN ((double) h, y + 24.0));
+	cairo_fill (cr);
+
+	/* Soft upward ambient shadow along the top contour of the upper Now Playing layer */
+	shadow_top = MAX (0.0, y - 28.0);
+	shadow_bot = MIN ((double) h, y + 18.0);
+	if (shadow_bot > shadow_top + 1.0) {
+		pat = cairo_pattern_create_linear (0.0, shadow_top, 0.0, shadow_bot);
+		cairo_pattern_add_color_stop_rgba (pat, 0.0, 0.0, 0.0, 0.0, 0.0);
+		cairo_pattern_add_color_stop_rgba (pat, 0.62, 0.0, 0.0, 0.0, 0.24 * open_t);
+		cairo_pattern_add_color_stop_rgba (pat, 1.0, 0.0, 0.0, 0.0, 0.38 * open_t);
+		cairo_set_source (cr, pat);
+		cairo_rectangle (cr, 0.0, shadow_top, (double) w, shadow_bot - shadow_top);
+		cairo_fill (cr);
+		cairo_pattern_destroy (pat);
+	}
+
+	return FALSE;
+}
+
+static void
 construct_widgets (RBShell *shell)
 {
 	GtkWindow *win;
@@ -691,13 +867,21 @@ construct_widgets (RBShell *shell)
 	gtk_box_pack_start (GTK_BOX (shell->priv->main_vbox), shell->priv->paned, TRUE, TRUE, 0);
 	gtk_widget_show_all (shell->priv->main_vbox);
 
-	shell->priv->root_stack = gtk_stack_new ();
-	gtk_stack_set_transition_type (GTK_STACK (shell->priv->root_stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
-	gtk_stack_set_transition_duration (GTK_STACK (shell->priv->root_stack), 240);
-	gtk_stack_add_named (GTK_STACK (shell->priv->root_stack), shell->priv->main_vbox, "library");
-	gtk_widget_show (shell->priv->root_stack);
+	shell->priv->root_overlay = gtk_overlay_new ();
+	gtk_container_add (GTK_CONTAINER (shell->priv->root_overlay), shell->priv->main_vbox);
 
-	gtk_container_add (GTK_CONTAINER (win), shell->priv->root_stack);
+	shell->priv->np_scrim = gtk_drawing_area_new ();
+	gtk_widget_set_no_show_all (shell->priv->np_scrim, TRUE);
+	g_signal_connect (shell->priv->np_scrim, "draw", G_CALLBACK (on_np_scrim_draw), shell);
+	gtk_overlay_add_overlay (GTK_OVERLAY (shell->priv->root_overlay), shell->priv->np_scrim);
+	gtk_overlay_set_overlay_pass_through (GTK_OVERLAY (shell->priv->root_overlay),
+					      shell->priv->np_scrim, TRUE);
+
+	g_signal_connect (shell->priv->root_overlay, "get-child-position",
+			  G_CALLBACK (on_overlay_get_child_position), shell);
+	gtk_widget_show (shell->priv->root_overlay);
+
+	gtk_container_add (GTK_CONTAINER (win), shell->priv->root_overlay);
 
 	rb_profile_end ("constructing widgets");
 }
@@ -894,21 +1078,107 @@ on_sidebar_visibility_changed (GObject *obj, GParamSpec *pspec, RBShell *shell)
 static void
 rb_shell_open_now_playing (RBShell *shell, gboolean show_lyrics)
 {
-	if (shell->priv->now_playing == NULL || shell->priv->root_stack == NULL)
+	GtkWidget *np_w;
+	int alloc_h;
+
+	if (shell->priv->now_playing == NULL || shell->priv->root_overlay == NULL)
 		return;
+
+	np_w = neon_nowplaying_get_widget (shell->priv->now_playing);
+	alloc_h = gtk_widget_get_allocated_height (shell->priv->root_overlay);
+
+	stop_np_sheet_anim (shell);
 	shell->priv->in_now_playing = TRUE;
+	shell->priv->np_anim_closing = FALSE;
+	if (shell->priv->window != NULL)
+		gtk_window_set_focus (GTK_WINDOW (shell->priv->window), NULL);
 	neon_nowplaying_set_active (shell->priv->now_playing, TRUE, show_lyrics);
-	gtk_stack_set_visible_child_name (GTK_STACK (shell->priv->root_stack), "now-playing");
+
+	if (shell->priv->np_scrim != NULL)
+		gtk_widget_show (shell->priv->np_scrim);
+	if (np_w != NULL)
+		gtk_widget_show (np_w);
+
+	if (alloc_h > 40 && gtk_widget_get_mapped (shell->priv->root_overlay)) {
+		double start_y = (shell->priv->np_sheet_offset > 1.0 &&
+				  shell->priv->np_sheet_offset < (double) alloc_h)
+			? shell->priv->np_sheet_offset : (double) alloc_h;
+		start_np_sheet_anim (shell, start_y, 0.0, 260, FALSE);
+	} else {
+		apply_np_sheet_offset (shell, 0.0);
+	}
 }
 
 static void
 rb_shell_close_now_playing (RBShell *shell)
 {
-	if (shell->priv->now_playing == NULL || shell->priv->root_stack == NULL)
+	GtkWidget *np_w;
+	int alloc_h;
+
+	if (shell->priv->now_playing == NULL || shell->priv->root_overlay == NULL)
 		return;
+
+	np_w = neon_nowplaying_get_widget (shell->priv->now_playing);
+	alloc_h = gtk_widget_get_allocated_height (shell->priv->root_overlay);
+
+	stop_np_sheet_anim (shell);
 	shell->priv->in_now_playing = FALSE;
-	neon_nowplaying_set_active (shell->priv->now_playing, FALSE, FALSE);
-	gtk_stack_set_visible_child_name (GTK_STACK (shell->priv->root_stack), "library");
+
+	if (alloc_h > 40 && np_w != NULL && gtk_widget_get_visible (np_w) &&
+	    gtk_widget_get_mapped (shell->priv->root_overlay)) {
+		double start_y = CLAMP (shell->priv->np_sheet_offset, 0.0, (double) alloc_h);
+		double remaining = MAX (0.0, (double) alloc_h - start_y);
+		int dur_ms = (int) CLAMP (230.0 * (remaining / (double) alloc_h), 120.0, 240.0);
+		start_np_sheet_anim (shell, start_y, (double) alloc_h, dur_ms, TRUE);
+	} else {
+		shell->priv->np_anim_closing = FALSE;
+		neon_nowplaying_set_active (shell->priv->now_playing, FALSE, FALSE);
+		neon_nowplaying_set_sheet_rounded (shell->priv->now_playing, FALSE);
+		if (np_w != NULL)
+			gtk_widget_hide (np_w);
+		if (shell->priv->np_scrim != NULL)
+			gtk_widget_hide (shell->priv->np_scrim);
+		shell->priv->np_sheet_offset = 0.0;
+	}
+}
+
+static void
+on_np_sheet_drag (gboolean is_drag_start,
+		  double   delta_y,
+		  double   velocity_y,
+		  gboolean is_drag_end,
+		  gpointer user_data)
+{
+	RBShell *shell = RB_SHELL (user_data);
+	int alloc_h;
+	double cur;
+
+	if (shell->priv->root_overlay == NULL || shell->priv->now_playing == NULL)
+		return;
+
+	if (is_drag_start) {
+		stop_np_sheet_anim (shell);
+		shell->priv->np_anim_closing = FALSE;
+		shell->priv->in_now_playing = TRUE;
+		shell->priv->np_drag_anchor = shell->priv->np_sheet_offset;
+		if (shell->priv->np_scrim != NULL)
+			gtk_widget_show (shell->priv->np_scrim);
+		return;
+	}
+
+	if (!is_drag_end) {
+		apply_np_sheet_offset (shell, shell->priv->np_drag_anchor + delta_y);
+		return;
+	}
+
+	alloc_h = MAX (gtk_widget_get_allocated_height (shell->priv->root_overlay), 1);
+	cur = shell->priv->np_sheet_offset;
+	if (cur > (double) alloc_h * 0.22 || (velocity_y > 380.0 && cur > 16.0)) {
+		rb_shell_close_now_playing (shell);
+	} else {
+		shell->priv->in_now_playing = TRUE;
+		start_np_sheet_anim (shell, cur, 0.0, 220, FALSE);
+	}
 }
 
 static void
@@ -1069,15 +1339,21 @@ construct_load_ui (RBShell *shell)
 			  neon_playerbar_get_widget (shell->priv->player_bar),
 			  FALSE, FALSE, 0);
 
-	/* 4. Full-Window Apple Music Now Playing & Synced Lyrics View */
+	/* 4. Full-Window Apple Music Now Playing & Synced Lyrics Layer */
 	shell->priv->now_playing = neon_nowplaying_new (shell->priv->player_shell,
 							shell->priv->db,
 							GTK_WINDOW (shell->priv->window),
 							on_nowplaying_close,
 							shell);
-	gtk_stack_add_named (GTK_STACK (shell->priv->root_stack),
-			     neon_nowplaying_get_widget (shell->priv->now_playing),
-			     "now-playing");
+	neon_nowplaying_set_sheet_drag_callback (shell->priv->now_playing,
+						 on_np_sheet_drag,
+						 shell);
+	{
+		GtkWidget *np_w = neon_nowplaying_get_widget (shell->priv->now_playing);
+		gtk_widget_set_no_show_all (np_w, TRUE);
+		gtk_widget_hide (np_w);
+		gtk_overlay_add_overlay (GTK_OVERLAY (shell->priv->root_overlay), np_w);
+	}
 
 	shell->priv->play_button = NULL;
 
@@ -1985,6 +2261,7 @@ rb_shell_finalize (GObject *object)
 	g_free (shell->priv->playlists_file);
 
 	rb_debug ("destroying window");
+	stop_np_sheet_anim (shell);
 	neon_theme_remove_change_listener (on_shell_theme_changed, shell);
 	if (shell->priv->now_playing != NULL) {
 		neon_nowplaying_destroy (shell->priv->now_playing);

@@ -81,7 +81,17 @@ struct _NeonNowPlaying {
 	GtkWidget *top_bar;
 	GtkWidget *wc_left_box;
 	GtkWidget *wc_right_box;
-	GtkWidget *back_btn;
+	GtkWidget *grab_zone;
+	GtkWidget *grab_pill;
+	gboolean grab_hovered;
+	gboolean grab_dragging;
+	double grab_start_y_root;
+	double grab_last_y_root;
+	gint64 grab_last_time;
+	double grab_velocity_y;
+	gboolean sheet_rounded;
+	NeonNowPlayingSheetDragFunc on_sheet_drag;
+	gpointer sheet_drag_data;
 
 	/* Centered vertical column (~560px max width) */
 	GtkWidget *center_col;
@@ -235,6 +245,186 @@ draw_quote_mark (cairo_t *cr, double cx, double cy)
 	cairo_move_to (cr, cx + 0.85, cy + 0.05);
 	cairo_curve_to (cr, cx + 0.90, cy + 1.55, cx + 0.15, cy + 2.35, cx - 0.85, cy + 2.55);
 	cairo_stroke (cr);
+}
+
+static void
+set_grab_cursor (NeonNowPlaying *np, const char *cursor_name)
+{
+	GdkWindow *win = (np->grab_zone != NULL) ? gtk_widget_get_window (np->grab_zone) : NULL;
+	GdkCursor *cursor;
+
+	if (win == NULL)
+		return;
+	if (cursor_name == NULL) {
+		gdk_window_set_cursor (win, NULL);
+		return;
+	}
+	cursor = gdk_cursor_new_from_name (gdk_window_get_display (win), cursor_name);
+	gdk_window_set_cursor (win, cursor);
+	g_clear_object (&cursor);
+}
+
+static gboolean
+on_grab_pill_draw (GtkWidget *widget, cairo_t *cr, gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	int w = gtk_widget_get_allocated_width (widget);
+	int h = gtk_widget_get_allocated_height (widget);
+	double pw, ph, alpha, px, py;
+
+	if (w <= 8 || h <= 4)
+		return FALSE;
+
+	if (np->grab_dragging) {
+		pw = 74.0;
+		ph = 5.5;
+		alpha = 1.0;
+	} else if (np->grab_hovered) {
+		pw = 66.0;
+		ph = 5.0;
+		alpha = 0.94;
+	} else {
+		pw = 54.0;
+		ph = 4.6;
+		alpha = 0.72;
+	}
+
+	pw = MIN (pw, (double) w - 4.0);
+	px = ((double) w - pw) * 0.5;
+	py = ((double) h - ph) * 0.5;
+
+	cairo_set_antialias (cr, CAIRO_ANTIALIAS_BEST);
+
+	/* Soft drop shadow behind handle bar so it reads over light artwork */
+	draw_rounded_rect_path (cr, px, py + 0.9, pw, ph, ph * 0.5);
+	cairo_set_source_rgba (cr, 0.0, 0.0, 0.0, 0.24);
+	cairo_fill (cr);
+
+	/* Crisp white pill bar */
+	draw_rounded_rect_path (cr, px, py, pw, ph, ph * 0.5);
+	cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, alpha);
+	cairo_fill (cr);
+
+	return FALSE;
+}
+
+static void
+finish_grab_drag (NeonNowPlaying *np, gboolean notify)
+{
+	double total_dy;
+
+	if (!np->grab_dragging)
+		return;
+
+	np->grab_dragging = FALSE;
+	total_dy = np->grab_last_y_root - np->grab_start_y_root;
+
+	if (np->grab_zone != NULL)
+		gtk_grab_remove (np->grab_zone);
+	set_grab_cursor (np, np->grab_hovered ? "grab" : NULL);
+	if (np->grab_pill != NULL)
+		gtk_widget_queue_draw (np->grab_pill);
+
+	if (notify && np->on_sheet_drag != NULL) {
+		gint64 age_us = g_get_monotonic_time () - np->grab_last_time;
+		double release_vy = (age_us > 90000) ? 0.0 : np->grab_velocity_y;
+		np->on_sheet_drag (FALSE, total_dy, release_vy, TRUE, np->sheet_drag_data);
+	}
+}
+
+static gboolean
+on_grab_enter (GtkWidget *widget, GdkEventCrossing *event, gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	np->grab_hovered = TRUE;
+	set_grab_cursor (np, np->grab_dragging ? "grabbing" : "grab");
+	if (np->grab_pill != NULL)
+		gtk_widget_queue_draw (np->grab_pill);
+	return FALSE;
+}
+
+static gboolean
+on_grab_leave (GtkWidget *widget, GdkEventCrossing *event, gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	np->grab_hovered = FALSE;
+	if (!np->grab_dragging)
+		set_grab_cursor (np, NULL);
+	if (np->grab_pill != NULL)
+		gtk_widget_queue_draw (np->grab_pill);
+	return FALSE;
+}
+
+static gboolean
+on_grab_press (GtkWidget *widget, GdkEventButton *event, gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+
+	if (event->button != 1 || event->type != GDK_BUTTON_PRESS)
+		return FALSE;
+
+	np->grab_dragging = TRUE;
+	np->grab_start_y_root = event->y_root;
+	np->grab_last_y_root = event->y_root;
+	np->grab_last_time = g_get_monotonic_time ();
+	np->grab_velocity_y = 0.0;
+
+	gtk_grab_add (widget);
+	set_grab_cursor (np, "grabbing");
+	if (np->grab_pill != NULL)
+		gtk_widget_queue_draw (np->grab_pill);
+
+	if (np->on_sheet_drag != NULL)
+		np->on_sheet_drag (TRUE, 0.0, 0.0, FALSE, np->sheet_drag_data);
+
+	return TRUE;
+}
+
+static gboolean
+on_grab_motion (GtkWidget *widget, GdkEventMotion *event, gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	gint64 now;
+	double dt;
+
+	if (!np->grab_dragging)
+		return FALSE;
+
+	now = g_get_monotonic_time ();
+	dt = (double) (now - np->grab_last_time) / 1000000.0;
+	if (dt > 0.001 && dt < 0.25) {
+		double inst_v = (event->y_root - np->grab_last_y_root) / dt;
+		np->grab_velocity_y = np->grab_velocity_y * 0.55 + inst_v * 0.45;
+	}
+	np->grab_last_y_root = event->y_root;
+	np->grab_last_time = now;
+
+	if (np->on_sheet_drag != NULL)
+		np->on_sheet_drag (FALSE, event->y_root - np->grab_start_y_root,
+				   np->grab_velocity_y, FALSE, np->sheet_drag_data);
+
+	return TRUE;
+}
+
+static gboolean
+on_grab_release (GtkWidget *widget, GdkEventButton *event, gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+
+	if (!np->grab_dragging || event->button != 1)
+		return FALSE;
+
+	np->grab_last_y_root = event->y_root;
+	finish_grab_drag (np, TRUE);
+	return TRUE;
+}
+
+static gboolean
+on_grab_broken (GtkWidget *widget, GdkEventGrabBroken *event, gpointer user_data)
+{
+	NeonNowPlaying *np = (NeonNowPlaying *) user_data;
+	finish_grab_drag (np, TRUE);
+	return FALSE;
 }
 
 static gboolean
@@ -801,6 +991,35 @@ on_backdrop_draw (GtkWidget *widget, cairo_t *cr, gpointer user_data)
 		return FALSE;
 
 	ensure_cached_backdrop (np, w, h);
+
+	if (np->sheet_rounded) {
+		double r = MIN (16.0, MIN ((double) w, (double) h) * 0.25);
+
+		cairo_save (cr);
+		cairo_new_sub_path (cr);
+		cairo_arc (cr, r, r, r, G_PI, 1.5 * G_PI);
+		cairo_arc (cr, (double) w - r, r, r, 1.5 * G_PI, 0.0);
+		cairo_line_to (cr, (double) w, (double) h);
+		cairo_line_to (cr, 0.0, (double) h);
+		cairo_close_path (cr);
+		cairo_clip (cr);
+		cairo_set_source_surface (cr, np->cached_backdrop, 0, 0);
+		cairo_paint (cr);
+		cairo_restore (cr);
+
+		/* Subtle 1px top sheet edge highlight as the layer peels down */
+		cairo_save (cr);
+		cairo_set_antialias (cr, CAIRO_ANTIALIAS_BEST);
+		cairo_new_sub_path (cr);
+		cairo_arc (cr, r + 0.5, r + 0.5, r, G_PI, 1.5 * G_PI);
+		cairo_arc (cr, (double) w - r - 0.5, r + 0.5, r, 1.5 * G_PI, 0.0);
+		cairo_set_line_width (cr, 1.0);
+		cairo_set_source_rgba (cr, 1.0, 1.0, 1.0, 0.24);
+		cairo_stroke (cr);
+		cairo_restore (cr);
+		return FALSE;
+	}
+
 	cairo_set_source_surface (cr, np->cached_backdrop, 0, 0);
 	cairo_paint (cr);
 	return FALSE;
@@ -2509,7 +2728,6 @@ neon_nowplaying_new (RBShellPlayer           *player,
 	NeonNowPlaying *np;
 	GtkWidget *main_vbox;
 	GtkWidget *top_hbox;
-	GtkWidget *grab_handle;
 	GtkWidget *compact_box;
 	GtkWidget *compact_meta;
 	GtkWidget *compact_actions;
@@ -2567,7 +2785,7 @@ neon_nowplaying_new (RBShellPlayer           *player,
 	main_vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
 	gtk_container_add (GTK_CONTAINER (np->root), main_vbox);
 
-	/* Top Minimal Draggable Strip: collapse chevron | grab pill | window controls */
+	/* Top Minimal Strip: centered draggable sheet bar + window controls */
 	np->top_bar = gtk_event_box_new ();
 	gtk_event_box_set_visible_window (GTK_EVENT_BOX (np->top_bar), FALSE);
 	gtk_widget_add_events (np->top_bar, GDK_BUTTON_PRESS_MASK);
@@ -2581,17 +2799,34 @@ neon_nowplaying_new (RBShellPlayer           *player,
 	gtk_widget_set_valign (np->wc_left_box, GTK_ALIGN_CENTER);
 	gtk_box_pack_start (GTK_BOX (top_hbox), np->wc_left_box, FALSE, FALSE, 0);
 
-	np->back_btn = make_np_icon_btn ("go-down-symbolic", 15,
-					 _("Back to Library (Esc)"), NULL, FALSE, "neon-np-top-icon-btn");
-	g_signal_connect (np->back_btn, "clicked", G_CALLBACK (on_back_clicked), np);
-	gtk_box_pack_start (GTK_BOX (top_hbox), np->back_btn, FALSE, FALSE, 0);
+	np->grab_zone = gtk_event_box_new ();
+	gtk_event_box_set_visible_window (GTK_EVENT_BOX (np->grab_zone), TRUE);
+	gtk_widget_set_app_paintable (np->grab_zone, TRUE);
+	gtk_widget_set_size_request (np->grab_zone, 180, 32);
+	gtk_widget_set_halign (np->grab_zone, GTK_ALIGN_CENTER);
+	gtk_widget_set_valign (np->grab_zone, GTK_ALIGN_CENTER);
+	gtk_widget_set_tooltip_text (np->grab_zone, _("Drag down to reveal Library (or press Esc)"));
+	gtk_style_context_add_class (gtk_widget_get_style_context (np->grab_zone), "neon-np-grab-zone");
+	gtk_widget_add_events (np->grab_zone,
+			       GDK_ENTER_NOTIFY_MASK |
+			       GDK_LEAVE_NOTIFY_MASK |
+			       GDK_BUTTON_PRESS_MASK |
+			       GDK_BUTTON_RELEASE_MASK |
+			       GDK_POINTER_MOTION_MASK);
+	g_signal_connect (np->grab_zone, "enter-notify-event", G_CALLBACK (on_grab_enter), np);
+	g_signal_connect (np->grab_zone, "leave-notify-event", G_CALLBACK (on_grab_leave), np);
+	g_signal_connect (np->grab_zone, "button-press-event", G_CALLBACK (on_grab_press), np);
+	g_signal_connect (np->grab_zone, "motion-notify-event", G_CALLBACK (on_grab_motion), np);
+	g_signal_connect (np->grab_zone, "button-release-event", G_CALLBACK (on_grab_release), np);
+	g_signal_connect (np->grab_zone, "grab-broken-event", G_CALLBACK (on_grab_broken), np);
 
-	grab_handle = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-	gtk_widget_set_size_request (grab_handle, 40, 4);
-	gtk_widget_set_halign (grab_handle, GTK_ALIGN_CENTER);
-	gtk_widget_set_valign (grab_handle, GTK_ALIGN_CENTER);
-	gtk_style_context_add_class (gtk_widget_get_style_context (grab_handle), "neon-np-handle");
-	gtk_box_set_center_widget (GTK_BOX (top_hbox), grab_handle);
+	np->grab_pill = gtk_drawing_area_new ();
+	gtk_widget_set_size_request (np->grab_pill, 96, 20);
+	gtk_widget_set_halign (np->grab_pill, GTK_ALIGN_CENTER);
+	gtk_widget_set_valign (np->grab_pill, GTK_ALIGN_CENTER);
+	g_signal_connect (np->grab_pill, "draw", G_CALLBACK (on_grab_pill_draw), np);
+	gtk_container_add (GTK_CONTAINER (np->grab_zone), np->grab_pill);
+	gtk_box_set_center_widget (GTK_BOX (top_hbox), np->grab_zone);
 
 	np->wc_right_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 7);
 	gtk_widget_set_valign (np->wc_right_box, GTK_ALIGN_CENTER);
@@ -2989,12 +3224,35 @@ neon_nowplaying_set_active (NeonNowPlaying *np, gboolean active, gboolean show_l
 		set_np_mode (np, show_lyrics ? NP_MODE_LYRICS : NP_MODE_ART);
 		schedule_queue_prewarm (np);
 	} else {
+		finish_grab_drag (np, FALSE);
 		if (np->queue_prewarm_id != 0) {
 			g_source_remove (np->queue_prewarm_id);
 			np->queue_prewarm_id = 0;
 		}
 		stop_vsync_tick (np);
 	}
+}
+
+void
+neon_nowplaying_set_sheet_drag_callback (NeonNowPlaying              *np,
+					 NeonNowPlayingSheetDragFunc  on_drag,
+					 gpointer                     user_data)
+{
+	if (np == NULL)
+		return;
+	np->on_sheet_drag = on_drag;
+	np->sheet_drag_data = user_data;
+}
+
+void
+neon_nowplaying_set_sheet_rounded (NeonNowPlaying *np,
+				   gboolean        rounded)
+{
+	if (np == NULL || np->sheet_rounded == rounded)
+		return;
+	np->sheet_rounded = rounded;
+	if (np->root != NULL)
+		gtk_widget_queue_draw (np->root);
 }
 
 void
@@ -3025,6 +3283,7 @@ neon_nowplaying_destroy (NeonNowPlaying *np)
 	if (np == NULL)
 		return;
 
+	finish_grab_drag (np, FALSE);
 	stop_vsync_tick (np);
 	if (np->queue_prewarm_id != 0) {
 		g_source_remove (np->queue_prewarm_id);

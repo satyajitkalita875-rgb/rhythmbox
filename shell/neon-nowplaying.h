@@ -18,7 +18,12 @@ G_BEGIN_DECLS
 
 typedef struct _NeonNowPlaying NeonNowPlaying;
 
-typedef void (*NeonNowPlayingCloseFunc) (gpointer user_data);
+typedef void (*NeonNowPlayingCloseFunc)     (gpointer user_data);
+typedef void (*NeonNowPlayingSheetDragFunc) (gboolean is_drag_start,
+					     double   delta_y,
+					     double   velocity_y,
+					     gboolean is_drag_end,
+					     gpointer user_data);
 
 /**
  * neon_nowplaying_new: (skip)
@@ -60,6 +65,19 @@ gboolean        neon_nowplaying_is_lyrics_visible (NeonNowPlaying *np);
  * neon_nowplaying_refresh_chrome: (skip)
  */
 void            neon_nowplaying_refresh_chrome   (NeonNowPlaying *np);
+
+/**
+ * neon_nowplaying_set_sheet_drag_callback: (skip)
+ */
+void            neon_nowplaying_set_sheet_drag_callback (NeonNowPlaying              *np,
+							 NeonNowPlayingSheetDragFunc  on_drag,
+							 gpointer                     user_data);
+
+/**
+ * neon_nowplaying_set_sheet_rounded: (skip)
+ */
+void            neon_nowplaying_set_sheet_rounded       (NeonNowPlaying *np,
+							 gboolean        rounded);
 
 /**
  * neon_nowplaying_destroy: (skip)

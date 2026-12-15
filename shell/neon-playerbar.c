@@ -37,6 +37,8 @@ struct _NeonPlayerBar {
 	GtkWidget *play_icon_area;
 	GtkWidget *lyrics_btn;
 	GtkWidget *lyrics_icon_area;
+	GtkWidget *expand_btn;
+	GtkWidget *expand_icon_area;
 	GtkWidget *seek_scale;
 	GtkWidget *elapsed_label;
 	GtkWidget *remaining_label;
@@ -337,6 +339,59 @@ on_bar_play_clicked (GtkButton *btn, gpointer user_data)
 	bar->play_pressed = FALSE;
 	bar->play_pulse_t = 0.0;
 	ensure_bar_tick (bar);
+}
+
+static gboolean
+on_bar_expand_icon_draw (GtkWidget *widget, cairo_t *cr, gpointer user_data)
+{
+	NeonPlayerBar *bar = (NeonPlayerBar *) user_data;
+	int w = gtk_widget_get_allocated_width (widget);
+	int h = gtk_widget_get_allocated_height (widget);
+	gboolean light = neon_theme_is_light ();
+	GtkStateFlags flags = (bar->expand_btn != NULL)
+		? gtk_widget_get_state_flags (bar->expand_btn) : GTK_STATE_FLAG_NORMAL;
+	gboolean hover = (flags & GTK_STATE_FLAG_PRELIGHT) != 0;
+	gboolean active = (flags & GTK_STATE_FLAG_ACTIVE) != 0;
+	double cx = (double) w * 0.5;
+	double cy = (double) h * 0.5;
+	double s = active ? 4.4 : (hover ? 5.2 : 4.7);
+	double head = 3.2;
+
+	if (w <= 4 || h <= 4)
+		return FALSE;
+
+	cairo_set_antialias (cr, CAIRO_ANTIALIAS_BEST);
+	if (hover || active) {
+		NeonSidebarColors sc;
+		neon_theme_get_sidebar_colors (&sc);
+		cairo_set_source_rgba (cr, sc.accent.red, sc.accent.green, sc.accent.blue, 0.98);
+	} else if (light) {
+		cairo_set_source_rgba (cr, 0.11, 0.11, 0.13, 0.80);
+	} else {
+		cairo_set_source_rgba (cr, 0.96, 0.96, 0.98, 0.86);
+	}
+
+	cairo_set_line_width (cr, 1.75);
+	cairo_set_line_cap (cr, CAIRO_LINE_CAP_ROUND);
+	cairo_set_line_join (cr, CAIRO_LINE_JOIN_ROUND);
+
+	/* Top-right expand arrow */
+	cairo_move_to (cr, cx + s - head, cy - s);
+	cairo_line_to (cr, cx + s, cy - s);
+	cairo_line_to (cr, cx + s, cy - s + head);
+	cairo_move_to (cr, cx + 1.2, cy - 1.2);
+	cairo_line_to (cr, cx + s - 0.3, cy - s + 0.3);
+	cairo_stroke (cr);
+
+	/* Bottom-left expand arrow */
+	cairo_move_to (cr, cx - s + head, cy + s);
+	cairo_line_to (cr, cx - s, cy + s);
+	cairo_line_to (cr, cx - s, cy + s - head);
+	cairo_move_to (cr, cx - 1.2, cy + 1.2);
+	cairo_line_to (cr, cx - s + 0.3, cy + s - 0.3);
+	cairo_stroke (cr);
+
+	return FALSE;
 }
 
 static gboolean
@@ -642,7 +697,6 @@ neon_playerbar_new (RBShellPlayer           *player,
 	GtkWidget *seek_row;
 	GtkWidget *right_box;
 	GtkWidget *queue_btn;
-	GtkWidget *expand_btn;
 	RhythmDBEntry *cur_entry;
 	gboolean playing = FALSE;
 	double vol = 1.0;
@@ -806,15 +860,23 @@ neon_playerbar_new (RBShellPlayer           *player,
 	}
 	g_signal_connect (bar->vol_scale, "value-changed", G_CALLBACK (on_bar_vol_changed), bar);
 
-	expand_btn = make_bar_icon_btn ("go-up-symbolic", _("Now Playing View"),
-					NULL, FALSE, NULL);
-	g_signal_connect (expand_btn, "clicked", G_CALLBACK (on_open_nowplaying_clicked), bar);
+	bar->expand_btn = gtk_button_new ();
+	gtk_button_set_relief (GTK_BUTTON (bar->expand_btn), GTK_RELIEF_NONE);
+	gtk_button_set_focus_on_click (GTK_BUTTON (bar->expand_btn), FALSE);
+	gtk_widget_set_valign (bar->expand_btn, GTK_ALIGN_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (bar->expand_btn), "neon-bar-expand-btn");
+	gtk_widget_set_tooltip_text (bar->expand_btn, _("Now Playing View — expand full player & album art"));
+	bar->expand_icon_area = gtk_drawing_area_new ();
+	gtk_widget_set_size_request (bar->expand_icon_area, 20, 20);
+	g_signal_connect (bar->expand_icon_area, "draw", G_CALLBACK (on_bar_expand_icon_draw), bar);
+	gtk_container_add (GTK_CONTAINER (bar->expand_btn), bar->expand_icon_area);
+	g_signal_connect (bar->expand_btn, "clicked", G_CALLBACK (on_open_nowplaying_clicked), bar);
 
 	gtk_box_pack_start (GTK_BOX (right_box), bar->lyrics_btn, FALSE, FALSE, 0);
 	gtk_box_pack_start (GTK_BOX (right_box), queue_btn, FALSE, FALSE, 0);
 	gtk_box_pack_start (GTK_BOX (right_box), bar->vol_icon, FALSE, FALSE, 0);
 	gtk_box_pack_start (GTK_BOX (right_box), bar->vol_scale, FALSE, FALSE, 0);
-	gtk_box_pack_start (GTK_BOX (right_box), expand_btn, FALSE, FALSE, 0);
+	gtk_box_pack_start (GTK_BOX (right_box), bar->expand_btn, FALSE, FALSE, 0);
 
 	gtk_box_pack_end (GTK_BOX (bar->card), right_box, FALSE, FALSE, 0);
 
