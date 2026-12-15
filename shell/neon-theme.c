@@ -56,15 +56,16 @@ typedef struct
 
 typedef struct
 {
-	GtkCssProvider *provider;
-	GFileMonitor   *dir_monitor;
-	GSettings      *desktop_settings;
-	gulong          color_scheme_sig;
-	guint           reload_timeout_id;
-	NeonConfig      config;
-	gboolean        effective_light;
-	gboolean        initialized;
-	GArray         *listeners;
+	GtkCssProvider   *provider;
+	GFileMonitor     *dir_monitor;
+	GSettings        *desktop_settings;
+	gulong            color_scheme_sig;
+	guint             reload_timeout_id;
+	NeonConfig        config;
+	gboolean          effective_light;
+	gboolean          initialized;
+	GArray           *listeners;
+	NeonSidebarColors sidebar_colors;
 } NeonThemeState;
 
 static NeonThemeState theme_state = { 0 };
@@ -453,9 +454,9 @@ build_neon_music_css (const NeonConfig *cfg, gboolean light)
 
 	/* Authentic NEON DE / macOS Tahoe Music Surface Tokens */
 	win_bg         = light ? "#F5F5F7"                   : "#1E1F24";
-	view_bg        = light ? "#FFFFFF"                   : "#1B1C20";
-	sidebar_bg     = light ? "rgba(241, 243, 248, 0.94)" : "rgba(28, 30, 37, 0.96)";
-	sidebar_back   = light ? "#ECEEF3"                   : "#21232A";
+	view_bg        = light ? "#FFFFFF"                   : "#1F2026";
+	sidebar_bg     = light ? "#F1F3F8"                   : "#15161B";
+	sidebar_back   = light ? "#ECEEF3"                   : "#181920";
 	sidebar_sel_bg = light ? "alpha(@neon_accent, 0.16)" : "alpha(@neon_accent, 0.26)";
 	header_bg      = light ? "#F6F7FA"                   : "#25262C";
 	header_back    = light ? "#EEEEF2"                   : "#202127";
@@ -465,7 +466,7 @@ build_neon_music_css (const NeonConfig *cfg, gboolean light)
 	popover_bg     = light ? "#F8F8FA"                   : "#27282E";
 	fg             = light ? "#1D1D1F"                   : "#F5F5F7";
 	muted          = light ? "#6E6E73"                   : "#98989F";
-	hairline       = light ? "rgba(0, 0, 0, 0.09)"       : "rgba(255, 255, 255, 0.085)";
+	hairline       = light ? "rgba(0, 0, 0, 0.09)"       : "rgba(255, 255, 255, 0.095)";
 	sep_subtle     = light ? "rgba(0, 0, 0, 0.06)"       : "rgba(255, 255, 255, 0.065)";
 	row_hover      = light ? "rgba(0, 0, 0, 0.048)"      : "rgba(255, 255, 255, 0.065)";
 	row_active     = light ? "rgba(0, 0, 0, 0.085)"      : "rgba(255, 255, 255, 0.11)";
@@ -856,10 +857,19 @@ build_neon_music_css (const NeonConfig *cfg, gboolean light)
 		trough_bg,
 		accent);
 
-	/* 6. Translucent Sidebar, Paned Dividers & Inline Footer */
+	/* 6. Seamless Cairo-Painted Sidebar, Paned Dividers & Inline Footer */
+	(void) sidebar_bg;
+	(void) sidebar_back;
+	(void) sidebar_sel_bg;
+	(void) backdrop_sel;
 	g_string_append_printf (css,
-		"paned.sidebar-paned > separator,\n"
-		"paned > separator {\n"
+		"paned.sidebar-paned > separator {\n"
+		"  background-color: %s;\n"
+		"  background-image: none;\n"
+		"  min-width: 1px;\n"
+		"  min-height: 1px;\n"
+		"}\n"
+		"paned:not(.sidebar-paned) > separator {\n"
 		"  background-color: %s;\n"
 		"  background-image: none;\n"
 		"  min-width: 1px;\n"
@@ -867,17 +877,19 @@ build_neon_music_css (const NeonConfig *cfg, gboolean light)
 		"}\n"
 		".neon-sidebar,\n"
 		".neon-sidebar scrolledwindow,\n"
-		".neon-sidebar viewport {\n"
-		"  background-color: %s;\n"
+		".neon-sidebar viewport,\n"
+		"window:backdrop .neon-sidebar,\n"
+		"window:backdrop .neon-sidebar scrolledwindow,\n"
+		"window:backdrop .neon-sidebar viewport {\n"
+		"  background-color: transparent;\n"
 		"  background-image: none;\n"
 		"  border: none;\n"
 		"}\n"
-		"window:backdrop .neon-sidebar {\n"
-		"  background-color: %s;\n"
-		"}\n"
 		"treeview.neon-sidebar-tree,\n"
 		"treeview.neon-sidebar-tree.view,\n"
-		"treeview.neon-sidebar-tree.sidebar {\n"
+		"treeview.neon-sidebar-tree.sidebar,\n"
+		"treeview.neon-sidebar-tree.view:backdrop,\n"
+		"treeview.neon-sidebar-tree.sidebar:backdrop {\n"
 		"  background-color: transparent;\n"
 		"  background-image: none;\n"
 		"  color: %s;\n"
@@ -887,27 +899,23 @@ build_neon_music_css (const NeonConfig *cfg, gboolean light)
 		"}\n"
 		"treeview.neon-sidebar-tree.view:hover:not(:selected),\n"
 		"treeview.neon-sidebar-tree.sidebar:hover:not(:selected) {\n"
-		"  background-color: %s;\n"
+		"  background-color: transparent;\n"
 		"}\n"
 		"treeview.neon-sidebar-tree.view:selected,\n"
 		"treeview.neon-sidebar-tree.view:selected:focus,\n"
 		"treeview.neon-sidebar-tree.sidebar:selected,\n"
-		"treeview.neon-sidebar-tree.sidebar:selected:focus {\n"
-		"  background-color: %s;\n"
-		"  background-image: none;\n"
-		"  color: %s;\n"
-		"  font-weight: 600;\n"
-		"}\n"
+		"treeview.neon-sidebar-tree.sidebar:selected:focus,\n"
 		"window:backdrop treeview.neon-sidebar-tree.view:selected,\n"
 		"window:backdrop treeview.neon-sidebar-tree.sidebar:selected,\n"
 		"treeview.neon-sidebar-tree.view:backdrop:selected,\n"
 		"treeview.neon-sidebar-tree.sidebar:backdrop:selected {\n"
-		"  background-color: %s;\n"
+		"  background-color: transparent;\n"
 		"  background-image: none;\n"
 		"  color: %s;\n"
+		"  font-weight: 600;\n"
 		"}\n"
 		"toolbar.sidebar-toolbar {\n"
-		"  background-color: %s;\n"
+		"  background-color: transparent;\n"
 		"  background-image: none;\n"
 		"  border: none;\n"
 		"  border-top: 1px solid %s;\n"
@@ -932,14 +940,11 @@ build_neon_music_css (const NeonConfig *cfg, gboolean light)
 		"toolbar.sidebar-toolbar button:active {\n"
 		"  background-color: %s;\n"
 		"}\n\n",
+		view_bg,
 		hairline,
-		sidebar_bg,
-		sidebar_back,
 		fg,
-		row_hover,
-		sidebar_sel_bg, fg,
-		backdrop_sel, fg,
-		sidebar_bg, sep_subtle,
+		fg,
+		sep_subtle,
 		muted,
 		row_hover, fg,
 		row_active);
@@ -1853,11 +1858,18 @@ build_neon_music_css (const NeonConfig *cfg, gboolean light)
 			"scale.neon-seek-scale contents trough highlight {\n"
 			"  background-color: %s;\n"
 			"}\n"
+			"paned.sidebar-paned > separator {\n"
+			"  background-color: %s;\n"
+			"}\n"
+			"paned:not(.sidebar-paned) > separator {\n"
+			"  background-color: %s;\n"
+			"}\n"
 			".neon-sidebar,\n"
 			".neon-sidebar scrolledwindow,\n"
 			".neon-sidebar viewport,\n"
+			"window:backdrop .neon-sidebar,\n"
 			"toolbar.sidebar-toolbar {\n"
-			"  background-color: %s;\n"
+			"  background-color: transparent;\n"
 			"}\n"
 			"treeview.neon-sidebar-tree.view,\n"
 			"treeview.neon-sidebar-tree.sidebar {\n"
@@ -1869,7 +1881,7 @@ build_neon_music_css (const NeonConfig *cfg, gboolean light)
 			"treeview.neon-sidebar-tree.sidebar:selected:focus,\n"
 			"treeview.neon-sidebar-tree.view:backdrop:selected,\n"
 			"treeview.neon-sidebar-tree.sidebar:backdrop:selected {\n"
-			"  background-color: %s;\n"
+			"  background-color: transparent;\n"
 			"  background-image: none;\n"
 			"  color: %s;\n"
 			"}\n"
@@ -1960,9 +1972,10 @@ build_neon_music_css (const NeonConfig *cfg, gboolean light)
 			m3.on_surface,
 			m3.on_surface_variant,
 			m3.primary,
-			m3.surface_container,
+			m3.surface,
+			m3.outline_variant,
 			m3.on_surface,
-			m3.primary_container, m3.on_primary_container,
+			m3.on_surface,
 			m3.surface, m3.on_surface,
 			m3.surface, m3.on_surface_variant, m3.outline_variant,
 			m3.primary_container, m3.on_primary_container,
@@ -2010,6 +2023,29 @@ notify_listeners (void)
 }
 
 static void
+update_cached_sidebar_colors (const NeonConfig *cfg, gboolean light)
+{
+	const char *accent = is_valid_hex_color (cfg->accent_color) ? cfg->accent_color : "#0A84FF";
+	NeonSidebarColors *sc = &theme_state.sidebar_colors;
+
+	gdk_rgba_parse (&sc->accent, accent);
+	if (cfg->ui_style == NEON_UI_STYLE_ANDROID) {
+		M3Palette m3;
+		m3_palette_from_accent (accent, light, &m3);
+		gdk_rgba_parse (&sc->sidebar_bg, m3.surface_container);
+		gdk_rgba_parse (&sc->sidebar_backdrop_bg, m3.surface_container);
+		gdk_rgba_parse (&sc->view_bg, m3.surface);
+		gdk_rgba_parse (&sc->hairline, m3.outline_variant);
+	} else {
+		gdk_rgba_parse (&sc->sidebar_bg, light ? "#F1F3F8" : "#15161B");
+		gdk_rgba_parse (&sc->sidebar_backdrop_bg, light ? "#ECEEF3" : "#181920");
+		gdk_rgba_parse (&sc->view_bg, light ? "#FFFFFF" : "#1F2026");
+		gdk_rgba_parse (&sc->hairline, light ? "rgba(0, 0, 0, 0.09)" : "rgba(255, 255, 255, 0.095)");
+	}
+	gdk_rgba_parse (&sc->hover_bg, light ? "rgba(0, 0, 0, 0.048)" : "rgba(255, 255, 255, 0.065)");
+}
+
+static void
 apply_neon_theme (void)
 {
 	GtkSettings *gtk_settings;
@@ -2026,6 +2062,7 @@ apply_neon_theme (void)
 		light = resolve_auto_light_from_desktop ();
 
 	theme_state.effective_light = light;
+	update_cached_sidebar_colors (&theme_state.config, light);
 
 	gtk_settings = gtk_settings_get_default ();
 	if (gtk_settings != NULL) {
@@ -2227,6 +2264,18 @@ double
 neon_theme_get_corner_radius (void)
 {
 	return theme_state.config.corner_radius;
+}
+
+void
+neon_theme_get_sidebar_colors (NeonSidebarColors *out)
+{
+	if (out == NULL)
+		return;
+	if (!theme_state.initialized) {
+		neon_config_set_defaults (&theme_state.config);
+		update_cached_sidebar_colors (&theme_state.config, FALSE);
+	}
+	*out = theme_state.sidebar_colors;
 }
 
 void

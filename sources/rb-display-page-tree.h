@@ -76,6 +76,12 @@ void		rb_display_page_tree_select		(RBDisplayPageTree *display_page_tree,
 void		rb_display_page_tree_toggle_expanded	(RBDisplayPageTree *display_page_tree,
 							 RBDisplayPage *page);
 
+/**
+ * rb_display_page_tree_attach_sidebar_backdrop: (skip)
+ */
+void		rb_display_page_tree_attach_sidebar_backdrop (RBDisplayPageTree *display_page_tree,
+							      GtkWidget *sidebar_container);
+
 G_END_DECLS
 
 #endif /* RB_DISPLAY_PAGE_TREE_H */

@@ -998,6 +998,8 @@ construct_load_ui (RBShell *shell)
 	gtk_box_reorder_child (shell->priv->sidebar_container, sidebar_top_drag, 0);
 	gtk_widget_show_all (sidebar_top_drag);
 	gtk_style_context_add_class (gtk_widget_get_style_context (GTK_WIDGET (shell->priv->sidebar_container)), "neon-sidebar");
+	rb_display_page_tree_attach_sidebar_backdrop (shell->priv->display_page_tree,
+						      GTK_WIDGET (shell->priv->sidebar_container));
 
 	/* 2. Seamless transparent top drag strip above the main content canvas */
 	vbox2 = gtk_paned_get_child1 (GTK_PANED (shell->priv->right_paned));
