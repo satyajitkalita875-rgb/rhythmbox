@@ -453,12 +453,12 @@ neon_playerbar_new (RBShellPlayer           *player,
 	gtk_button_set_focus_on_click (GTK_BUTTON (left_btn), FALSE);
 	gtk_style_context_add_class (gtk_widget_get_style_context (left_btn), "neon-bar-track-btn");
 	gtk_widget_set_tooltip_text (left_btn, _("Open Now Playing"));
-	gtk_widget_set_size_request (left_btn, 220, -1);
+	gtk_widget_set_size_request (left_btn, 240, -1);
 	g_signal_connect (left_btn, "clicked", G_CALLBACK (on_open_nowplaying_clicked), bar);
 
-	left_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 10);
+	left_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
 	bar->art_area = gtk_drawing_area_new ();
-	gtk_widget_set_size_request (bar->art_area, 44, 44);
+	gtk_widget_set_size_request (bar->art_area, 48, 48);
 	gtk_widget_set_valign (bar->art_area, GTK_ALIGN_CENTER);
 	g_signal_connect (bar->art_area, "draw", G_CALLBACK (on_mini_art_draw), bar);
 	gtk_box_pack_start (GTK_BOX (left_box), bar->art_area, FALSE, FALSE, 0);

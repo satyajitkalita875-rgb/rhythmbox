@@ -139,79 +139,198 @@ preferences_action_cb (GSimpleAction *action, GVariant *parameters, gpointer use
 	g_object_unref (prefs);
 }
 
+static gboolean
+about_drag_press_cb (GtkWidget *widget, GdkEventButton *event, GtkWindow *win)
+{
+	if (event->button == 1 && event->type == GDK_BUTTON_PRESS) {
+		gtk_window_begin_move_drag (win,
+					    event->button,
+					    (gint) event->x_root,
+					    (gint) event->y_root,
+					    event->time);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static gboolean
+about_key_press_cb (GtkWidget *widget, GdkEventKey *event, gpointer user_data)
+{
+	if (event->keyval == GDK_KEY_Escape) {
+		gtk_widget_destroy (widget);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static void
+about_close_clicked_cb (GtkButton *btn, GtkWidget *win)
+{
+	gtk_widget_destroy (win);
+}
+
+static void
+about_github_clicked_cb (GtkButton *btn, GtkWindow *win)
+{
+	gtk_show_uri_on_window (win,
+				"https://github.com/satyajitkalita875-rgb/rhythmbox",
+				GDK_CURRENT_TIME,
+				NULL);
+}
+
+static GtkWidget *
+make_about_info_row (const char *key_text, const char *val_text)
+{
+	GtkWidget *row = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
+	GtkWidget *k = gtk_label_new (key_text);
+	GtkWidget *v = gtk_label_new (val_text);
+
+	gtk_style_context_add_class (gtk_widget_get_style_context (row), "neon-about-row");
+	gtk_label_set_xalign (GTK_LABEL (k), 0.0f);
+	gtk_label_set_xalign (GTK_LABEL (v), 1.0f);
+	gtk_style_context_add_class (gtk_widget_get_style_context (k), "neon-about-key");
+	gtk_style_context_add_class (gtk_widget_get_style_context (v), "neon-about-val");
+	gtk_box_pack_start (GTK_BOX (row), k, FALSE, FALSE, 0);
+	gtk_box_pack_end (GTK_BOX (row), v, TRUE, TRUE, 0);
+	return row;
+}
+
 static void
 about_action_cb (GSimpleAction *action, GVariant *parameters, gpointer user_data)
 {
 	RBApplication *app = RB_APPLICATION (user_data);
-	GtkWindow *window;
-	const char **tem;
-	GString *comment;
+	GtkWindow *parent = NULL;
+	GtkWidget *win;
+	GtkWidget *stub;
+	GtkWidget *vbox;
+	GtkWidget *drag_bar;
+	GtkWidget *top_box;
+	GtkWidget *close_btn;
+	GtkWidget *close_img;
+	GtkWidget *body;
+	GtkWidget *badge;
+	GtkWidget *badge_icon;
+	GtkWidget *title_lbl;
+	GtkWidget *ver_lbl;
+	GtkWidget *desc_lbl;
+	GtkWidget *group;
+	GtkWidget *link_btn;
+	GtkWidget *sep1;
+	GtkWidget *sep2;
+	g_autofree char *ver_text = NULL;
 
-	const char *authors[] = {
-		"",
-#include "MAINTAINERS.tab"
-		"",
-		NULL,
-#include "MAINTAINERS.old.tab"
-		"",
-		NULL,
-#include "AUTHORS.tab"
-		NULL
-	};
+	g_object_get (app->priv->shell, "window", &parent, NULL);
 
-	const char *documenters[] = {
-#include "DOCUMENTERS.tab"
-		NULL
-	};
+	win = gtk_window_new (GTK_WINDOW_TOPLEVEL);
+	gtk_window_set_title (GTK_WINDOW (win), _("About NEON Music"));
+	gtk_window_set_transient_for (GTK_WINDOW (win), parent);
+	gtk_window_set_position (GTK_WINDOW (win), GTK_WIN_POS_CENTER_ON_PARENT);
+	gtk_window_set_resizable (GTK_WINDOW (win), FALSE);
+	gtk_window_set_default_size (GTK_WINDOW (win), 380, -1);
+	gtk_style_context_add_class (gtk_widget_get_style_context (win), "neon-about-window");
+	g_signal_connect (win, "key-press-event", G_CALLBACK (about_key_press_cb), NULL);
 
-	const char *translator_credits = _("translator-credits");
+	/* Zero-height CSD stub so the About card matches NEON Music's frameless macOS chrome */
+	stub = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+	gtk_widget_set_size_request (stub, -1, 0);
+	gtk_style_context_add_class (gtk_widget_get_style_context (stub), "neon-zero-titlebar");
+	gtk_window_set_titlebar (GTK_WINDOW (win), stub);
+	gtk_widget_show (stub);
 
-	const char *license[] = {
-		N_("Rhythmbox is free software; you can redistribute it and/or modify\n"
-		   "it under the terms of the GNU General Public License as published by\n"
-		   "the Free Software Foundation; either version 2 of the License, or\n"
-		   "(at your option) any later version.\n"),
-		N_("Rhythmbox is distributed in the hope that it will be useful,\n"
-		   "but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
-		   "MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
-		   "GNU General Public License for more details.\n"),
-		N_("You should have received a copy of the GNU General Public License\n"
-		   "along with Rhythmbox; if not, write to the Free Software Foundation, Inc.,\n"
-		   "51 Franklin St, Fifth Floor, Boston, MA 02110-1301  USA\n")
-	};
+	vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+	gtk_container_add (GTK_CONTAINER (win), vbox);
 
-	char *license_trans;
+	/* Draggable top strip with native NEON DE close control */
+	drag_bar = gtk_event_box_new ();
+	gtk_event_box_set_visible_window (GTK_EVENT_BOX (drag_bar), FALSE);
+	gtk_widget_add_events (drag_bar, GDK_BUTTON_PRESS_MASK);
+	g_signal_connect (drag_bar, "button-press-event", G_CALLBACK (about_drag_press_cb), win);
 
-	authors[0] = _("Maintainers:");
-	for (tem = authors; *tem != NULL; tem++)
-		;
-	*tem = _("Former Maintainers:");
-	for (; *tem != NULL; tem++)
-		;
-	*tem = _("Contributors:");
+	top_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+	gtk_style_context_add_class (gtk_widget_get_style_context (top_box), "neon-about-top");
+	gtk_container_add (GTK_CONTAINER (drag_bar), top_box);
 
-	comment = g_string_new (_("NEON DE Music Player — forked from GNOME Rhythmbox and styled to match NEON DE."));
+	close_btn = gtk_button_new ();
+	close_img = gtk_image_new_from_icon_name ("window-close-symbolic", GTK_ICON_SIZE_MENU);
+	gtk_button_set_image (GTK_BUTTON (close_btn), close_img);
+	gtk_button_set_always_show_image (GTK_BUTTON (close_btn), TRUE);
+	gtk_button_set_focus_on_click (GTK_BUTTON (close_btn), FALSE);
+	gtk_widget_set_valign (close_btn, GTK_ALIGN_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (close_btn), "titlebutton");
+	gtk_style_context_add_class (gtk_widget_get_style_context (close_btn), "neon-wc-btn");
+	gtk_style_context_add_class (gtk_widget_get_style_context (close_btn), "close");
+	g_signal_connect (close_btn, "clicked", G_CALLBACK (about_close_clicked_cb), win);
 
-	license_trans = g_strconcat (_(license[0]), "\n", _(license[1]), "\n",
-				     _(license[2]), "\n", NULL);
+	if (neon_theme_is_buttons_right ())
+		gtk_box_pack_end (GTK_BOX (top_box), close_btn, FALSE, FALSE, 0);
+	else
+		gtk_box_pack_start (GTK_BOX (top_box), close_btn, FALSE, FALSE, 0);
 
-	g_object_get (app->priv->shell, "window", &window, NULL);
-	gtk_show_about_dialog (GTK_WINDOW (window),
-			       "program-name", _("NEON Music"),
-			       "version", VERSION "-neon",
-			       "copyright", "Copyright \xc2\xa9 2005 - 2019 The Rhythmbox authors\nCopyright \xc2\xa9 2003 - 2005 Colin Walters\nCopyright \xc2\xa9 2002, 2003 Jorn Baayen",
-			       "license", license_trans,
-			       "website-label", _("NEON Music Fork on GitHub"),
-			       "website", "https://github.com/satyajitkalita875-rgb/rhythmbox",
-			       "comments", comment->str,
-			       "authors", (const char **) authors,
-			       "documenters", (const char **) documenters,
-			       "translator-credits", strcmp (translator_credits, "translator-credits") != 0 ? translator_credits : NULL,
-			       "logo-icon-name", RB_APP_ICON,
-			       NULL);
-	g_string_free (comment, TRUE);
-	g_free (license_trans);
-	g_object_unref (window);
+	gtk_box_pack_start (GTK_BOX (vbox), drag_bar, FALSE, FALSE, 0);
+
+	/* Centered About Card Body */
+	body = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+	gtk_style_context_add_class (gtk_widget_get_style_context (body), "neon-about-body");
+	gtk_box_pack_start (GTK_BOX (vbox), body, TRUE, TRUE, 0);
+
+	badge = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+	gtk_widget_set_halign (badge, GTK_ALIGN_CENTER);
+	gtk_widget_set_size_request (badge, 66, 66);
+	gtk_style_context_add_class (gtk_widget_get_style_context (badge), "neon-about-badge");
+	badge_icon = gtk_image_new_from_icon_name ("audio-x-generic-symbolic", GTK_ICON_SIZE_DIALOG);
+	gtk_image_set_pixel_size (GTK_IMAGE (badge_icon), 32);
+	gtk_widget_set_halign (badge_icon, GTK_ALIGN_CENTER);
+	gtk_widget_set_valign (badge_icon, GTK_ALIGN_CENTER);
+	gtk_box_pack_start (GTK_BOX (badge), badge_icon, TRUE, TRUE, 0);
+	gtk_box_pack_start (GTK_BOX (body), badge, FALSE, FALSE, 0);
+
+	title_lbl = gtk_label_new (_("NEON Music"));
+	gtk_style_context_add_class (gtk_widget_get_style_context (title_lbl), "neon-about-title");
+	gtk_widget_set_margin_top (title_lbl, 14);
+	gtk_box_pack_start (GTK_BOX (body), title_lbl, FALSE, FALSE, 0);
+
+	ver_text = g_strdup_printf ("Version %s · NEON Edition", VERSION);
+	ver_lbl = gtk_label_new (ver_text);
+	gtk_widget_set_halign (ver_lbl, GTK_ALIGN_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (ver_lbl), "neon-about-version");
+	gtk_widget_set_margin_top (ver_lbl, 6);
+	gtk_box_pack_start (GTK_BOX (body), ver_lbl, FALSE, FALSE, 0);
+
+	desc_lbl = gtk_label_new (_("Minimalist music player built on GNOME Rhythmbox core\nwith live synced lyrics and NEON DE system theming."));
+	gtk_label_set_justify (GTK_LABEL (desc_lbl), GTK_JUSTIFY_CENTER);
+	gtk_style_context_add_class (gtk_widget_get_style_context (desc_lbl), "neon-about-desc");
+	gtk_widget_set_margin_top (desc_lbl, 10);
+	gtk_box_pack_start (GTK_BOX (body), desc_lbl, FALSE, FALSE, 0);
+
+	group = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+	gtk_style_context_add_class (gtk_widget_get_style_context (group), "neon-about-group");
+	gtk_widget_set_margin_top (group, 18);
+
+	sep1 = gtk_separator_new (GTK_ORIENTATION_HORIZONTAL);
+	sep2 = gtk_separator_new (GTK_ORIENTATION_HORIZONTAL);
+	gtk_style_context_add_class (gtk_widget_get_style_context (sep1), "neon-about-sep");
+	gtk_style_context_add_class (gtk_widget_get_style_context (sep2), "neon-about-sep");
+
+	gtk_box_pack_start (GTK_BOX (group), make_about_info_row (_("Core Engine"), "Rhythmbox " VERSION " · GStreamer"), FALSE, FALSE, 0);
+	gtk_box_pack_start (GTK_BOX (group), sep1, FALSE, FALSE, 0);
+	gtk_box_pack_start (GTK_BOX (group), make_about_info_row (_("Synced Lyrics"), "Local .lrc · Embedded · LRCLIB"), FALSE, FALSE, 0);
+	gtk_box_pack_start (GTK_BOX (group), sep2, FALSE, FALSE, 0);
+	gtk_box_pack_start (GTK_BOX (group), make_about_info_row (_("License"), "GNU GPL v2+"), FALSE, FALSE, 0);
+	gtk_box_pack_start (GTK_BOX (body), group, FALSE, FALSE, 0);
+
+	link_btn = gtk_button_new_with_label (_("View Fork on GitHub"));
+	gtk_button_set_focus_on_click (GTK_BUTTON (link_btn), FALSE);
+	gtk_widget_set_halign (link_btn, GTK_ALIGN_CENTER);
+	gtk_widget_set_margin_top (link_btn, 16);
+	gtk_style_context_add_class (gtk_widget_get_style_context (link_btn), "neon-about-link-btn");
+	g_signal_connect (link_btn, "clicked", G_CALLBACK (about_github_clicked_cb), win);
+	gtk_box_pack_start (GTK_BOX (body), link_btn, FALSE, FALSE, 0);
+
+	gtk_widget_show_all (win);
+	gtk_window_present (GTK_WINDOW (win));
+
+	if (parent != NULL)
+		g_object_unref (parent);
 }
 
 static void
