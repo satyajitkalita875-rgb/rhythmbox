@@ -2103,7 +2103,7 @@ apply_neon_theme (void)
 			      "gtk-xft-antialias", 1,
 			      "gtk-xft-hinting", 1,
 			      "gtk-xft-hintstyle", "hintslight",
-			      "gtk-xft-rgba", "rgb",
+			      "gtk-xft-rgba", "none",
 			      NULL);
 	}
 
